@@ -184,6 +184,8 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     await p.click('#pTypeSeg button[data-val="document"]'); await p.waitForTimeout(900);
     await p.click('#createBtn'); await p.waitForSelector('#result:not(.hide)', { timeout: 15000 });
     ok('M created as document', (await state()).lastLabel.label.shipmentType === 'document' && (await state()).lastLabel.label.shipmentDescription === 'Документи');
+    ok('M product for documents is a parcel', await p.evaluate(() => [docHint('Искам калъф за документи'), docHint('не са документи, а дрехи'), docHint('документ за гаранция')].every((x) => x === false)));
+    ok('M batch rows carry their own type', await p.evaluate(() => { BATCH = [{ name: 'А', phone: '0888000000', cod: '', cur: 'EUR', type: 'document', officeCode: '1', ed: null }]; const o = batchOverrides(BATCH[0]); BATCH = []; return o.shipmentType === 'document' && o.description === 'Документи'; }));
     ok('M no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
   await b.close();
   finish();

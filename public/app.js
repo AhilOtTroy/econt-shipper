@@ -493,9 +493,28 @@ function reviewAnchor(d) {
 }
 // Parcel or documents. A message that talks about documents starts as documents;
 // the switch on the waybill always has the last word.
+// Only the word "документи" on its own counts, and not as part of a product
+// ("калъф за документи") or a negation ("не са документи"). No lookbehind, so
+// Safari before 16.4 reads it.
 const DOC_DESC = 'Документи';
-const DOC_RE = /(?:^|[^а-яёa-z])(?:документ|documents?\b|docs\b)/i;
-const docHint = (text) => DOC_RE.test(String(text || ''));
+const DOC_RE = /(^|[^а-яёa-z])документи(?:те)?(?![а-яё])/gi;
+const DOC_NOT_RE = /(?:^|[^а-яё])(?:за|не|без|са|от|на|с|със|папка|калъф|чанта|органайзер|класьор)\s*$/i;
+function docHint(text) {
+  const s = String(text || '');
+  DOC_RE.lastIndex = 0;
+  let m;
+  while ((m = DOC_RE.exec(s))) {
+    const before = s.slice(Math.max(0, m.index + m[1].length - 14), m.index + m[1].length);
+    if (!DOC_NOT_RE.test(before)) return true;
+  }
+  return false;
+}
+// The contents a documents waybill starts with: the saved one when settings are
+// set to documents, "Документи" otherwise. One rule for the editor and the list.
+const docDesc = () => {
+  const d = CONFIG.defaults;
+  return d.shipmentType === 'document' && String(d.shipmentDescription || '').trim() ? d.shipmentDescription : DOC_DESC;
+};
 const startType = (text) => (docHint(text) ? 'document' : (CONFIG.defaults.shipmentType === 'document' ? 'document' : 'pack'));
 const isDocDesc = (v) => /^(документи|documents)$/i.test(String(v || '').trim());
 // Switching the type keeps the contents line honest: documents read "Документи",
@@ -504,8 +523,8 @@ function setShipType(val, opts) {
   setSeg('pTypeSeg', 'pType', val === 'document' ? 'document' : 'pack');
   if (opts && opts.keepDesc) return;
   const cur = $('pDesc').value.trim(), def = CONFIG.defaults.shipmentDescription || '';
-  if ($('pType').value === 'document' && (!cur || cur === def)) $('pDesc').value = DOC_DESC;
-  else if ($('pType').value === 'pack' && isDocDesc(cur) && !isDocDesc(def)) $('pDesc').value = def;
+  if ($('pType').value === 'document' && (!cur || cur === def)) $('pDesc').value = docDesc();
+  else if ($('pType').value === 'pack' && cur === docDesc() && CONFIG.defaults.shipmentType !== 'document') $('pDesc').value = def;
 }
 // Segmented button group backed by a hidden input: the control reads as buttons
 // while every existing `<input>.value` read keeps working unchanged.
@@ -1837,7 +1856,7 @@ function batchRowHTML(row, i) {
   return `<div class="brow" data-i="${i}">
     <div class="brow-top">
       <label class="brow-pick"><input type="checkbox" data-f="on" ${row.on ? 'checked' : ''}><span class="idx">${esc(t('row_label', { n: i + 1 }))}</span></label>
-      <span class="brow-mid">${row.trackNum ? `<span class="track-tag">${esc(row.trackNum)}</span>` : ''}${status}</span>
+      <span class="brow-mid">${row.trackNum ? `<span class="track-tag">${esc(row.trackNum)}</span>` : ''}${row.type === 'document' ? `<span class="type-tag">${esc(t('shiptype_doc'))}</span>` : ''}${status}</span>
       <span class="brow-acts"><button class="lnk" data-f="edit" type="button">${esc(t('batch_edit'))}</button></span>
     </div>
     <div class="brow-grid">
@@ -2058,7 +2077,7 @@ function batchOverrides(row) {
     recipientName: row.name.trim(), phone: row.phone.trim(),
     shipmentType: row.type === 'document' ? 'document' : 'pack',
     weight: ed.weight != null ? ed.weight : d.weight,
-    description: ed.description != null ? ed.description : (row.type === 'document' && d.shipmentType !== 'document' ? DOC_DESC : d.shipmentDescription),
+    description: ed.description != null ? ed.description : (row.type === 'document' ? docDesc() : d.shipmentDescription),
     payer: ed.payer || d.payer || 'receiver',
     cod: { enabled: codOk, amount: codOk ? amt : 0, currency: row.cur },
     declaredValue,
@@ -2314,7 +2333,12 @@ async function runOCRFiles(files) {
     $('msg').value = isolateMessage(text);
     const applied = await doParse();
     // The product from the screenshot is the most relevant description for this parcel.
-    if (applied && desc && !$('preview').classList.contains('hide')) { $('pDesc').value = desc; doPreview(); }
+    // A product named in the screenshot means a parcel, not documents.
+    if (applied && desc && !$('preview').classList.contains('hide')) {
+      $('pDesc').value = desc;
+      if ($('pType').value === 'document' && !isDocDesc(desc)) setShipType('pack', { keepDesc: true });
+      updateSummary(); doPreview();
+    }
   } catch (e) {
     if (run !== OCR_SEQ) return;
     box.classList.add('hide');
@@ -2383,6 +2407,13 @@ const runOCR = (file) => runOCRFiles(file ? [file] : []);
 $('recalcBtn').onclick = doPreview;
 initSeg('pReviewSeg', 'pReviewMode', doPreview);
 initSeg('pTypeSeg', 'pType', () => { setShipType($('pType').value); updateSummary(); doPreview(); });
+// Setup: picking documents fills the contents; going back clears what it filled.
+$('suType').addEventListener('change', () => {
+  const el = $('suDesc'), v = el.value.trim();
+  if ($('suType').value === 'document' && !v) el.value = DOC_DESC;
+  else if ($('suType').value === 'pack' && v === DOC_DESC) el.value = '';
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
 initSeg('cfgReviewSeg', 'cfgReviewMode');
 $('createBtn').onclick = doCreate;
 $('officeSearchBtn').onclick = async () => { if ((await fillOfficeSelect($('pOffice'), $('officeSearch').value, creds())) !== false) doPreview(); };
