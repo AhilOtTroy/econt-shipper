@@ -853,6 +853,9 @@ try {
           <h2 data-i18n="setup_s4">Обичайна пратка</h2>
           <p class="muted" data-i18n="setup_s4_sub">Попълва се във всяка нова пратка. Можеш да я промениш за всяка.</p>
           <div class="row">
+            <div class="field"><label data-i18n="set_shiptype">Тип пратка</label>
+              <select id="suType"><option value="pack" data-i18n="shiptype_pack">Колет</option><option value="document" data-i18n="shiptype_doc">Документи</option></select>
+            </div>
             <div class="field narrow"><label data-i18n="weight">Тегло (кг)</label><input id="suWeight" type="number" inputmode="decimal" step="0.1" min="0.1" value="1"></div>
             <div class="field"><label data-i18n="contents">Съдържание</label><input id="suDesc" data-i18n-ph="contents_ph" placeholder="напр. дрехи"></div>
             <div class="field"><label data-i18n="who_pays">Кой плаща доставката</label>
@@ -1146,6 +1149,13 @@ try {
         <div class="fs">
           <h3 class="fs-h" data-i18n="sec_parcel">Пратка</h3>
           <div class="fs-b">
+            <div>
+              <div class="segmini" id="pTypeSeg" role="group" aria-label="Тип пратка">
+                <button type="button" data-val="pack" data-i18n="shiptype_pack">Колет</button>
+                <button type="button" data-val="document" data-i18n="shiptype_doc">Документи</button>
+              </div>
+              <input type="hidden" id="pType" value="pack">
+            </div>
             <div class="row">
               <div class="field narrow"><label data-i18n="weight">Тегло (кг)</label><input id="pWeight" type="number" inputmode="decimal" step="0.1" min="0.1" data-enter="recalcBtn"></div>
               <div class="field"><label data-i18n="description">Съдържание</label><input id="pDesc" data-enter="recalcBtn"></div>

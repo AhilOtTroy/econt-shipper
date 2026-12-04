@@ -103,7 +103,7 @@ const I18N = {
     // the created waybill
     res_h: 'Товарителницата е създадена', copy: 'Копирай номера', label_pdf: 'Етикет PDF', view_in_profile: 'Виж в профила', new: 'Нова пратка',
     res_for: 'Създадена за {name}', res_created: 'Създадена',
-    sum_for: 'За {name}', sum_office: 'офис {o}', sum_addr: 'до адрес {a}', sum_cod: 'наложен\u00A0платеж\u00A0{amt}', sum_nocod: 'без наложен платеж',
+    sum_for: 'За {name}', sum_office: 'офис {o}', sum_addr: 'до адрес {a}', sum_cod: 'наложен\u00A0платеж\u00A0{amt}', sum_nocod: 'без наложен платеж', sum_doc: 'документи',
     sum_decl: 'обявена стойност\u00A0{amt}', sum_review: 'с преглед', sum_review_test: 'с преглед и тест', sum_price: 'Цена\u00A0{v}.',
     today_one: 'Днес: 1 пратка', today_many: 'Днес: {n} пратки', today_cod: '{amt} наложен платеж', today_and: ' и ',
     dd_site: 'econt.com', dd_site_sub: 'Официалният сайт на Еконт', dd_profile: 'e-Econt профил', dd_profile_sub: 'Пратките в твоя профил',
@@ -264,7 +264,7 @@ const I18N = {
     // the created waybill
     res_h: 'Waybill created', copy: 'Copy number', label_pdf: 'Label PDF', view_in_profile: 'View in your account', new: 'New parcel',
     res_for: 'Created for {name}', res_created: 'Created',
-    sum_for: 'For {name}', sum_office: 'office {o}', sum_addr: 'to {a}', sum_cod: 'cash on delivery\u00A0{amt}', sum_nocod: 'no cash on delivery',
+    sum_for: 'For {name}', sum_office: 'office {o}', sum_addr: 'to {a}', sum_cod: 'cash on delivery\u00A0{amt}', sum_nocod: 'no cash on delivery', sum_doc: 'documents',
     sum_decl: 'declared value\u00A0{amt}', sum_review: 'customer can inspect', sum_review_test: 'customer can inspect and test', sum_price: 'Price\u00A0{v}.',
     today_one: 'Today: 1 parcel', today_many: 'Today: {n} parcels', today_cod: '{amt} cash on delivery', today_and: ' and ',
     dd_site: 'econt.com', dd_site_sub: 'The official Econt website', dd_profile: 'e-Econt account', dd_profile_sub: 'The parcels in your account',
@@ -383,7 +383,7 @@ function applyLang() {
     const el = $(id); if (el) { el.setAttribute('aria-label', t(k)); el.title = t(k); }
   }
   // Money fields sit next to their checkbox label; each gets its own spoken name.
-  for (const [id, k] of [['pCodAmount', 'a11y_cod_amount'], ['pCodCur', 'cod_currency'], ['pDeclAmount', 'a11y_decl_amount'], ['pDeclCur', 'a11y_decl_cur']]) {
+  for (const [id, k] of [['pCodAmount', 'a11y_cod_amount'], ['pCodCur', 'cod_currency'], ['pDeclAmount', 'a11y_decl_amount'], ['pDeclCur', 'a11y_decl_cur'], ['pTypeSeg', 'set_shiptype']]) {
     const el = $(id); if (el) el.setAttribute('aria-label', t(k));
   }
   $('createHint').textContent = t('create_hint', { k: isMac ? '⌘' : 'Ctrl' });
@@ -490,6 +490,22 @@ function reviewAnchor(d) {
   if (d.payAfterTest) return 'review_test';
   if (d.payAfterAccept) return 'review';
   return '';
+}
+// Parcel or documents. A message that talks about documents starts as documents;
+// the switch on the waybill always has the last word.
+const DOC_DESC = 'Документи';
+const DOC_RE = /(?:^|[^а-яёa-z])(?:документ|documents?\b|docs\b)/i;
+const docHint = (text) => DOC_RE.test(String(text || ''));
+const startType = (text) => (docHint(text) ? 'document' : (CONFIG.defaults.shipmentType === 'document' ? 'document' : 'pack'));
+const isDocDesc = (v) => /^(документи|documents)$/i.test(String(v || '').trim());
+// Switching the type keeps the contents line honest: documents read "Документи",
+// and going back to a parcel restores the usual contents from settings.
+function setShipType(val, opts) {
+  setSeg('pTypeSeg', 'pType', val === 'document' ? 'document' : 'pack');
+  if (opts && opts.keepDesc) return;
+  const cur = $('pDesc').value.trim(), def = CONFIG.defaults.shipmentDescription || '';
+  if ($('pType').value === 'document' && (!cur || cur === def)) $('pDesc').value = DOC_DESC;
+  else if ($('pType').value === 'pack' && isDocDesc(cur) && !isDocDesc(def)) $('pDesc').value = def;
 }
 // Segmented button group backed by a hidden input: the control reads as buttons
 // while every existing `<input>.value` read keeps working unchanged.
@@ -861,7 +877,7 @@ $('suFinishBtn').onclick = async () => {
   CONFIG = {
     mode: c.mode, username: c.username,
     sender: { name: $('suSenderName').value.trim(), phone: $('suSenderPhone').value.trim(), officeCode: office, officeName: optName($('suSenderOffice').selectedOptions[0]), address: null },
-    defaults: { shipmentType: 'pack', packCount: 1, weight: Number($('suWeight').value) || 1, shipmentDescription: $('suDesc').value.trim(), payer: $('suPayer').value, payAfterAccept: false, payAfterTest: false, smsNotification: false, cod: { enabled: $('suCod').checked, amount: 0, currency: $('suCur').value }, countryCode: 'BGR' },
+    defaults: { shipmentType: $('suType').value === 'document' ? 'document' : 'pack', packCount: 1, weight: Number($('suWeight').value) || 1, shipmentDescription: $('suDesc').value.trim(), payer: $('suPayer').value, payAfterAccept: false, payAfterTest: false, smsNotification: false, cod: { enabled: $('suCod').checked, amount: 0, currency: $('suCur').value }, countryCode: 'BGR' },
   };
   await persist(); enterApp();
 };
@@ -1258,6 +1274,7 @@ async function doParse(ev, opts) {
     renderOfficeHint();
     const d = CONFIG.defaults;
     $('pWeight').value = d.weight ?? 1; $('pDesc').value = d.shipmentDescription || '';
+    $('pType').value = 'pack'; setShipType(startType(text));
     $('pPayer').value = d.payer || 'receiver';
     // COD: use a detected amount/currency from the message if present, else defaults.
     if (p.cod && p.cod.amount) {
@@ -1308,6 +1325,7 @@ function gatherOverrides() {
   const rf = reviewFlags(mode);
   const o = {
     recipientName: $('pName').value.trim(), phone: $('pPhone').value.trim(),
+    shipmentType: $('pType').value === 'document' ? 'document' : 'pack',
     weight: Number($('pWeight').value) || undefined, description: $('pDesc').value.trim(), payer: $('pPayer').value,
     cod: { enabled: $('pCodOn').checked, amount: amtOf('pCodAmount') || 0, currency: $('pCodCur').value },
     declaredValue: { enabled: $('pDeclOn').checked, amount: amtOf('pDeclAmount') || 0, currency: $('pDeclCur').value },
@@ -1360,6 +1378,7 @@ function summaryData() {
     decl: $('pDeclOn').checked && declAmt > 0 ? { a: declAmt, c: $('pDeclCur').value } : null,
     // Never promise review that Econt said it will not add.
     review: REVIEW_IGNORED && review !== 'none' ? 'none' : review,
+    doc: $('pType').value === 'document',
   };
 }
 // The parcel in plain words: who and where, then money and review.
@@ -1374,6 +1393,7 @@ function summaryText(d, created) {
   else if (created) who.push(t('res_created'));
   if (d.dest) who.push(d.addr ? t('sum_addr', { a: d.dest }) : t('sum_office', { o: d.dest }));
   const terms = [d.cod ? t('sum_cod', { amt: fmtMoney(d.cod.a, d.cod.c) }) : t('sum_nocod')];
+  if (d.doc) terms.unshift(t('sum_doc'));
   if (d.decl) terms.push(t('sum_decl', { amt: fmtMoney(d.decl.a, d.decl.c) }));
   if (d.review === 'review_test') terms.push(t('sum_review_test'));
   else if (d.review === 'review') terms.push(t('sum_review'));
@@ -1718,6 +1738,7 @@ function returnToBatch(syncFields) {
     row.cod = row.codOff ? '' : $('pCodAmount').value.trim();
     row.cur = $('pCodCur').value;
     row.review = $('pReviewMode').value || 'none';
+    row.type = o.shipmentType;
     row.ed = { payer: o.payer, weight: o.weight, description: o.description, decl: o.declaredValue, declRaw: $('pDeclAmount').value.trim(), declAuto: $('pDeclAmount').dataset.auto === '1' };
     if (deliverMode === 'address') row.door = gatherAddress();
     else {
@@ -1854,7 +1875,7 @@ async function doBatchParse(text, seq) {
         door: p.deliveryType === 'door' && p.address ? Object.assign({}, p.address) : null,
         review: p.reviewMode || 'none',
         cod: p.cod && p.cod.amount ? String(p.cod.amount) : '',
-        codOff: false, ed: null,
+        codOff: false, ed: null, type: startType(row.chunk),
         cur: (p.cod && p.cod.currency) || (CONFIG.defaults.cod && CONFIG.defaults.cod.currency) || 'EUR',
         done: false,
       };
@@ -1974,6 +1995,7 @@ function applyRowToEditor(row) {
   if (String(row.cod || '').trim()) { $('pCodOn').checked = true; $('pCodAmount').value = row.cod; $('pCodCur').value = row.cur; }
   else if (row.codOff) { $('pCodOn').checked = false; $('pCodAmount').value = ''; $('pCodCur').value = row.cur; }
   if (!reviewAnchor(CONFIG.defaults)) setSeg('pReviewSeg', 'pReviewMode', row.review || 'none');
+  setShipType(row.type, { keepDesc: !!row.ed });
   const ed = row.ed;
   if (ed) {
     $('pPayer').value = ed.payer || 'receiver';
@@ -2034,8 +2056,9 @@ function batchOverrides(row) {
     : { enabled: true, amount: parseAmount(rowDeclRaw(row)) || 0, currency: ed.decl.currency || row.cur };
   const o = {
     recipientName: row.name.trim(), phone: row.phone.trim(),
+    shipmentType: row.type === 'document' ? 'document' : 'pack',
     weight: ed.weight != null ? ed.weight : d.weight,
-    description: ed.description != null ? ed.description : d.shipmentDescription,
+    description: ed.description != null ? ed.description : (row.type === 'document' && d.shipmentType !== 'document' ? DOC_DESC : d.shipmentDescription),
     payer: ed.payer || d.payer || 'receiver',
     cod: { enabled: codOk, amount: codOk ? amt : 0, currency: row.cur },
     declaredValue,
@@ -2359,6 +2382,7 @@ const runOCR = (file) => runOCRFiles(file ? [file] : []);
 })();
 $('recalcBtn').onclick = doPreview;
 initSeg('pReviewSeg', 'pReviewMode', doPreview);
+initSeg('pTypeSeg', 'pType', () => { setShipType($('pType').value); updateSummary(); doPreview(); });
 initSeg('cfgReviewSeg', 'cfgReviewMode');
 $('createBtn').onclick = doCreate;
 $('officeSearchBtn').onclick = async () => { if ((await fillOfficeSelect($('pOffice'), $('officeSearch').value, creds())) !== false) doPreview(); };

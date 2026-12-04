@@ -170,6 +170,21 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     await p.click('#forgetBtn'); await p.click('#forgetYes'); await p.waitForTimeout(500);
     ok('L parcels kept after forget', await p.evaluate(() => loadParcels().length === 1));
     await p.context().close(); }
+  // M. Parcel or documents: a message about documents starts as documents, the
+  // switch changes the contents line and the price, and the label carries the type.
+  { const p = await fresh(b, { cod: false });
+    await parse(p, 'Мария Петрова 0888100031 Пловдив офис Център, пращам документи'); await p.waitForSelector('#preview:not(.hide)'); await p.waitForTimeout(800);
+    ok('M documents detected', await p.evaluate(() => $('pType').value === 'document' && $('pDesc').value === 'Документи'), await p.evaluate(() => $('pType').value + '|' + $('pDesc').value));
+    ok('M preview sent as document', ((await state()).lastLabel || {}).label && (await state()).lastLabel.label.shipmentType === 'document');
+    await p.click('#pTypeSeg button[data-val="pack"]'); await p.waitForTimeout(900);
+    ok('M back to parcel restores contents', await p.evaluate(() => $('pType').value === 'pack' && $('pDesc').value !== 'Документи'), await p.evaluate(() => $('pDesc').value));
+    ok('M preview re-quoted as parcel', (await state()).lastLabel.label.shipmentType === 'pack');
+    await parse(p, 'Георги Иванов 0899100032 Варна офис Чайка'); await p.waitForTimeout(800);
+    ok('M plain message starts as parcel', await p.evaluate(() => $('pType').value === 'pack'));
+    await p.click('#pTypeSeg button[data-val="document"]'); await p.waitForTimeout(900);
+    await p.click('#createBtn'); await p.waitForSelector('#result:not(.hide)', { timeout: 15000 });
+    ok('M created as document', (await state()).lastLabel.label.shipmentType === 'document' && (await state()).lastLabel.label.shipmentDescription === 'Документи');
+    ok('M no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
   await b.close();
   finish();
 })().catch((e) => finish(e));
