@@ -237,33 +237,76 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     ok('N refused cancel keeps the parcel', await p.evaluate(() => loadParcels().some((x) => x.number === '1999999999991')));
     ok('N refused cancel shows Econt words', /приета/.test(await p.textContent('.parcel[data-num="1999999999991"] [data-cmsg]')));
     ok('N no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
-  // O. Monthly report from Econt: shipments over several pages, payouts, leva turned
-  // into euro, cancelled waybills left out, months saved and not asked for again.
-  { const y = new Date().getFullYear(), at = (m, d) => Date.UTC(y, m - 1, d, 10);
+  // O. The report: Econt's waybills and payouts per month, every payout matched to its
+  // parcel, one call at a time, months kept and not asked for again.
+  { await mock.reset();
+    const y = new Date().getFullYear(), L = y - 1, at = (yy, m, d) => Date.UTC(yy, m - 1, d, 10);
+    const row = (n, t, cod, more) => Object.assign({ shipmentNumber: String(n), senderName: 'Магазин', createdDate: t, acceptedDate: t, status: 'Доставена', cdAmount: cod, cdCurrency: '€', courierServiceAmount: 5, courierServiceCurrency: '€', courierServiceMasterPayer: 'receiver', receiverPhone: '0888100001' }, more || {});
     const h = [];
-    for (let i = 0; i < 7; i++) h.push({ shipmentNumber: '19000000000' + i, createdDate: at(1, 3 + i), status: i === 6 ? 'Върната на подателя' : 'Доставена', cdAmount: 10, cdCurrency: '€', courierServiceAmount: 5, courierServiceCurrency: '€', courierServiceMasterPayer: i < 2 ? 'sender' : 'receiver' });
-    h.push({ shipmentNumber: '1900000000099', createdDate: at(1, 20), status: 'Анулирана', cdAmount: 500, cdCurrency: '€' });
-    h.push({ shipmentNumber: '1900000000100', createdDate: at(1, 21), status: 'Доставена', cdAmount: 19.5583, cdCurrency: 'BGN', courierServiceMasterPayer: 'receiver' });
-    await mock.control({ history: h, payments: [{ num: 1, at: at(1, 15), amount: 60, currency: '€' }, { num: 2, at: at(1, 28), amount: 9.77915, currency: 'BGN' }] });
-    const p = await fresh(b, { cod: false });
-    await p.evaluate(() => { REP_YEAR = new Date().getFullYear(); switchTab('report'); });
-    await p.waitForFunction(() => /^Данните|^The figures/.test($('repStatus').textContent) && !$('repRefresh').hasAttribute('aria-busy'), null, { timeout: 120000 });
-    ok('O one Econt call at a time, paced', true);
-    const jan = await p.evaluate((y) => (JSON.parse(localStorage.getItem('econt_report_v2'))[CONFIG.mode] || {})[y + '-01'], y);
-    ok('O January counted over 3 pages, cancelled left out', jan && jan.n === 8, JSON.stringify(jan));
-    ok('O turnover in euro (leva converted)', jan && jan.cod === 80, JSON.stringify(jan));
-    ok('O paid out', jan && jan.paid === 65, JSON.stringify(jan));
-    ok('O delivery I paid', jan && jan.ship === 10 && jan.ret === 1, JSON.stringify(jan));
-    ok('O table shows the year total', /Общо/.test(await p.textContent('#repTable tfoot')) && /80/.test(await p.textContent('#repTable tfoot')));
-    const calls = (await state()).awbCalls;
-    await p.evaluate(() => switchTab('new')); await p.evaluate(() => switchTab('report')); await p.waitForTimeout(1500);
-    ok('O saved months not asked again', (await state()).awbCalls === calls, `${calls} -> ${(await state()).awbCalls}`);
-    const before = (await state()).awbCalls;
-    await p.evaluate(() => { REP_YEAR--; openReport(); }); await p.waitForTimeout(3000);
-    ok('O paced: at most 2 Econt month calls in 3 s', (await state()).awbCalls - before <= 2, String((await state()).awbCalls - before));
-    ok('O last year has 12 months', await p.evaluate(() => $('repTable').querySelectorAll('tbody tr').length === 12));
-    await p.setViewportSize({ width: 390, height: 800 }); await p.waitForTimeout(200);
-    ok('O no page scroll on a phone', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    // This January: 3 pages, one cancelled, one returned, one in leva, one sent to the seller.
+    for (let i = 0; i < 7; i++) h.push(row(1900000000000 + i, at(y, 1, 3 + i), 10, { status: i === 6 ? 'Върната на подателя' : 'Доставена', courierServiceMasterPayer: i < 2 ? 'sender' : 'receiver' }));
+    h.push(row(1900000000099, at(y, 1, 20), 500, { status: 'Анулирана' }), row(1900000000100, at(y, 1, 21), 19.5583, { cdCurrency: 'BGN' }), row(1900000000101, at(y, 1, 22), 300, { receiverPhone: '+359 878 916 695' }));
+    // Last year: an August with a big parcel Econt does not list, a March it lists nothing for.
+    h.push(row(1800000000001, at(L, 8, 2), 100), row(1800000000002, at(L, 8, 3), 40, { status: 'Върната на подателя' }), row(1800000000003, at(L, 7, 9), 33));
+    const payments = [{ num: 1900000000000, at: at(y, 1, 15), amount: 60, currency: '€' }, { num: 1900000000100, at: at(y, 1, 28), amount: 9.77915, currency: 'BGN' },
+      { num: 1800000000001, at: at(L, 8, 12), amount: 100 }, { num: 1800000000900, at: at(L, 8, 25), amount: 5063 }, { num: 1800000000003, at: at(L, 8, 1), amount: 33 },
+      { num: 1800000000301, at: at(L, 3, 10), amount: 20 }, { num: 1800000000302, at: at(L, 3, 20), amount: 30 }, { num: 555, at: at(L, 5, 5), amount: 7, type: 'MONEY_TRANSFER' }];
+    const st0 = (m, d, cod) => ({ createdTime: at(L, m, d), cdCollectedAmount: cod, cdCollectedCurrency: 'EUR' });
+    await mock.control({ history: h, payments, statuses: { 1800000000900: st0(8, 14, 5063), 1800000000301: st0(3, 2, 20), 1800000000302: st0(2, 27, 30) } });
+    const p = await fresh(b, { cod: false, init: () => { localStorage.setItem('econt_report_v2', '{"production":{}}'); } });
+    const ready = () => p.waitForFunction(() => /^Данните|^The figures/.test($('repStatus').textContent) && !REP_BUSY, null, { timeout: 60000 });
+    const cells = (m) => p.evaluate((m) => { const tr = [...$('repTable').querySelectorAll('tbody tr')].find((x) => x.querySelector('.mlong').textContent === m); return tr ? [...tr.querySelectorAll('td')].map((x) => x.textContent.replace(/\u00A0/g, ' ')).join('|') : ''; }, m);
+    const counts = async () => { const x = await state(); return [x.awbCalls, x.payCalls, x.tracks].join(); };
+    // Paced: at the real pace, at most 3 calls in the first 2.5 seconds.
+    await p.evaluate(() => switchTab('report')); await p.waitForTimeout(2500);
+    const c0 = await state();
+    ok('O one call at a time, paced', c0.awbCalls + c0.payCalls <= 3 && c0.awbCalls >= 1, JSON.stringify([c0.awbCalls, c0.payCalls]));
+    ok('O only what the seller sent is asked for', c0.lastAwb && c0.lastAwb.side === 'sender', JSON.stringify(c0.lastAwb));
+    // The arrows work while it loads: the worker goes on with the year on screen.
+    await p.evaluate(() => { REP_GAP_MS = 5; }); await p.click('#repPrev');
+    ok('O another year while loading', (await p.textContent('#repTitle')) === 'Отчет за ' + L && await p.evaluate(() => $('repTable').querySelectorAll('tbody tr').length === 12), await p.textContent('#repTitle'));
+    await ready();
+    ok('O August: the parcel missing from the list is found and counted', (await cells('Август')) === '3|5163 €|5196 €|1', await cells('Август'));
+    ok('O July: counted when made, paid out later', (await cells('Юли')) === '1|33 €|0 €|0', await cells('Юли'));
+    ok('O March: no list from Econt, its paid parcel counted, "at least"', (await cells('Март')) === '1+|20 €|50 €|0', await cells('Март'));
+    ok('O February: a parcel of it was paid in March', (await cells('Февруари')) === '1+|30 €|0 €|0', await cells('Февруари'));
+    ok('O May: only a money transfer', (await cells('Май')) === '0|0 €|7 €|0', await cells('Май'));
+    ok('O the year: totals and what was added', /^Общо \d{4}Общо6\+5246 €5253 €1$/.test((await p.textContent('#repTable tfoot')).replace(/\u00A0/g, ' ').trim()) && /3 изплатени пратки липсват/.test(await p.textContent('#repStatus')), await p.textContent('#repTable tfoot') + ' ' + await p.textContent('#repStatus'));
+    ok('O delivery column only when the seller paid some', await p.evaluate(() => !/Доставка/.test($('repTable').textContent + $('repNote').textContent) && /Знакът \+/.test($('repNote').textContent)));
+    await p.click('#repNext'); await ready();
+    ok('O January: 3 pages, cancelled and incoming left out, leva in euro', (await cells('Януари')) === '8|120 €|65 €|10 €|1', await cells('Януари'));
+    ok('O delivery shown where it was paid', await p.evaluate(() => /Доставка/.test($('repTable').textContent) && /платена от теб/.test($('repNote').textContent)));
+    const c1 = await counts();
+    await p.evaluate(() => switchTab('new')); await p.evaluate(() => switchTab('report')); await p.waitForTimeout(400); await p.click('#repPrev'); await p.waitForTimeout(400);
+    ok('O nothing is asked again', (await counts()) === c1 && /^Данните/.test(await p.textContent('#repStatus')), c1 + ' -> ' + await counts());
+    ok('O the old saved report is gone', await p.evaluate(() => localStorage.getItem('econt_report_v2') === null && !!localStorage.getItem('econt_report_v3')));
+    // The button asks for the whole year again; Econt refuses twice in the middle.
+    await mock.control({ faults: { awb: { mode: 'limit', n: 2, after: 1 } } });
+    await p.click('#repRefresh'); await p.waitForFunction(() => /пауза/.test($('repStatus').textContent), null, { timeout: 5000 }).catch(() => {});
+    const paused = await p.textContent('#repStatus'); await ready();
+    const c2 = await state();
+    ok('O refused: says it waits, then goes on by itself', /Еконт поиска пауза/.test(paused) && c2.refused.awb === 2 && c2.payCalls === Number(c1.split(',')[1]) + 12 && (await cells('Август')) === '3|5163 €|5196 €|1', paused + ' ' + JSON.stringify(c2.refused) + ' ' + await cells('Август'));
+    // Refused for good: says when it goes on, and what is there stays.
+    await p.evaluate(() => { LIMIT_WAITS.splice(0, 4, 1, 1, 1, 1); });
+    await mock.control({ faults: { awb: { mode: 'limit', n: 99 } } });
+    await p.click('#repRefresh'); await p.waitForFunction(() => /ще продължа сам/.test($('repStatus').textContent), null, { timeout: 15000 }).catch(() => {});
+    ok('O refused for good: goes on later', /ще продължа сам след 10 минути/.test(await p.textContent('#repStatus')) && (await cells('Август')) === '3|5163 €|5196 €|1' && await p.evaluate(() => REP_TIMER > 0 && !REP_BUSY), await p.textContent('#repStatus'));
+    await mock.control({ clearFaults: true });
+    // Leaving the tab stops it, coming back finishes it.
+    await p.evaluate(() => { REP_GAP_MS = 150; openReport(); }); await p.waitForTimeout(500); await p.evaluate(() => switchTab('new')); await p.waitForTimeout(400);
+    const c3 = await counts(); await p.waitForTimeout(700);
+    ok('O leaving the tab stops asking', (await counts()) === c3 && await p.evaluate(() => !REP_BUSY), c3 + ' -> ' + await counts());
+    await p.evaluate(() => { REP_GAP_MS = 5; switchTab('report'); }); await ready();
+    ok('O coming back finishes the year', (await cells('Януари')) === '0|0 €|0 €|0' && await p.evaluate(() => REP_FORCE.size === 0), await cells('Януари'));
+    // Econt does not take the "sent by me" filter: asked without it, same numbers.
+    await mock.control({ noSide: true });
+    await p.click('#repNext'); await p.evaluate(() => { REP_FORCE = new Set(repMonths(REP_YEAR)); return openReport(); }); await ready();
+    ok('O without the filter: the same numbers', (await cells('Януари')) === '8|120 €|65 €|10 €|1' && !('side' in (await state()).lastAwb), await cells('Януари'));
+    await p.click('#langEn'); await p.waitForTimeout(200);
+    ok('O English', /^Report for/.test(await p.textContent('#repTitle')) && /Turnover/.test(await p.textContent('#repTable')) && /^Turnover is/.test(await p.textContent('#repNote')));
+    await p.click('#langBg');
+    await p.setViewportSize({ width: 390, height: 800 }); await p.click('#repPrev'); await p.waitForTimeout(300);
+    ok('O no scroll sideways on a phone', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && $('repTable').scrollWidth <= $('repTable').parentElement.clientWidth), await p.evaluate(() => [document.documentElement.scrollWidth, $('repTable').scrollWidth, $('repTable').parentElement.clientWidth].join()));
     ok('O no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
   // P. "Too many requests": Econt refuses, the app waits and goes on by itself, and no
   // waybill is ever made twice or called unclear.

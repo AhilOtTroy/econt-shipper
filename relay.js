@@ -265,7 +265,14 @@ const ROUTES = {
       const creds = getCreds(body);
       if (!DATE_RE.test(body.dateFrom || '') || !DATE_RE.test(body.dateTo || '')) return json(200, { ok: false, error: 'bad dates' });
       const page = Math.max(1, Math.min(200, parseInt(body.page, 10) || 1));
-      const res = await econt.getMyAWBRaw(creds, body.dateFrom, body.dateTo, page, opts);
+      let res;
+      // Only what the seller sent. Should Econt not take that filter, ask without it: the
+      // report leaves out the parcels sent to them itself.
+      try { res = await econt.getMyAWBRaw(creds, body.dateFrom, body.dateTo, page, 'sender', opts); }
+      catch (e) {
+        if (e.kind !== 'http' || isAuthFail(e) || errorPayload(e).code || e.status >= 502) throw e;
+        res = await econt.getMyAWBRaw(creds, body.dateFrom, body.dateTo, page, '', opts);
+      }
       return new Response(res.body, { status: 200, headers: { 'Content-Type': JSON_TYPE, 'Cache-Control': 'no-store' } });
     } catch (e) { return failed(e); }
   },

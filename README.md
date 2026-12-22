@@ -67,10 +67,11 @@ must be installed globally (`NODE_PATH=$(npm root -g)`).
 |------|----------------|
 | `tests/parser-golden.js` | 335 messages, read exactly as the saved answers in `tests/golden` (after a change that is meant to change answers: `node tests/capture-golden.js`, then read the git diff); tracking replies |
 | `tests/offices.js` | 860+ orders in the seller's own format against a real-sized Sofia list, and 70+ hard messages: the right office or a question, never a wrong one |
+| `tests/report.js` | the monthly report's sums on replies in Econt's own shape: payouts matched to their parcels, parcels missing from Econt's list, months loaded again |
 | `tests/lookbehind-free.js` | the browser code runs on old Safari (no regex lookbehind, no newer syntax), and every rewritten pattern matches exactly like its old lookbehind form |
 | `tests/e2e/api.js` | every relay route and Econt fault, static headers |
 | `tests/e2e/moved.js` | the golden answers again inside the browser, office cache, limits, Settings, a browser without lookbehind, a page put to sleep mid-read, a tab from before the update |
-| `tests/e2e/ui.js`, `tests/e2e/regress.js` | the whole UI: paste, price, create, guards, batch, parcels |
+| `tests/e2e/ui.js`, `tests/e2e/regress.js` | the whole UI: paste, price, create, guards, batch, parcels, report, and Econt refusing with "too many requests" |
 | `tests/cpu-profile.js` | CPU per relay route on workerd (Workers Free allows 10 ms), warm and on a Worker that has just started, with Econt-sized tracking replies |
 
 ## Files
@@ -81,7 +82,7 @@ must be installed globally (`NODE_PATH=$(npm root -g)`).
 | `worker.js` | Cloudflare Workers entry (static files + relay) |
 | `server.js` | Node server: static files + the same relay |
 | `econt.js` | Econt API calls + builds the ShippingLabel payload |
-| `public/core/` | Message parser, office matching and tracking reader, run in the browser |
+| `public/core/` | Message parser, office matching, tracking reader and report sums, run in the browser |
 | `public/` | The web app: setup wizard, PIN lock, paste → create UI |
 | `wrangler.jsonc`, `public/_headers` | Cloudflare config and static file headers |
 | `render.yaml` | Render config |

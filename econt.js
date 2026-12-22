@@ -135,9 +135,10 @@ async function callEcontRaw(creds, path, body, opts) {
   if (!res.ok) throw await httpError(res, baseUrl(creds, opts) + path);
   return res;
 }
-// The account's waybills created between two dates, one page at a time.
-function getMyAWBRaw(creds, dateFrom, dateTo, page, opts) {
-  return callEcontRaw(creds, '/Shipments/ShipmentService.getMyAWB.json', { dateFrom, dateTo, page }, opts);
+// The account's waybills created between two dates (at most a month apart), one page at a
+// time. side: 'sender' = only what the account sent, 'receiver', or nothing (both).
+function getMyAWBRaw(creds, dateFrom, dateTo, page, side, opts) {
+  return callEcontRaw(creds, '/Shipments/ShipmentService.getMyAWB.json', Object.assign({ dateFrom, dateTo, page }, side ? { side } : {}), opts);
 }
 // Cash-on-delivery money Econt paid out between two dates.
 function getPaymentReportRaw(creds, dateFrom, dateTo, opts) {

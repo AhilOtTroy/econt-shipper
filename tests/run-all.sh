@@ -4,7 +4,7 @@
 #   bash tests/run-all.sh            (or: npm test)
 #
 # 1. starts the Econt mock (tests/mock-econt.js)
-# 2. the parser golden test, office matching and the old-Safari (lookbehind-free) test (Node)
+# 2. the parser golden test, office matching, the report's sums and the old-Safari (lookbehind-free) test (Node)
 # 3. the Node server (server.js) pointed at the mock: api, moved, ui, regress
 # 4. wrangler dev (Cloudflare's workerd running worker.js, local only, no
 #    Cloudflare login) pointed at the mock: api, moved, ui, regress, CPU per route
@@ -90,6 +90,9 @@ record "$LOGS/golden.log" parser-golden node $?
 echo "- offices on node"
 node tests/offices.js >"$LOGS/offices.log" 2>&1
 record "$LOGS/offices.log" offices node $?
+echo "- report on node"
+node tests/report.js >"$LOGS/report.log" 2>&1
+record "$LOGS/report.log" report node $?
 echo "- lookbehind-free on node"
 node tests/lookbehind-free.js >"$LOGS/lookbehind.log" 2>&1
 record "$LOGS/lookbehind.log" lookbehind-free node $?

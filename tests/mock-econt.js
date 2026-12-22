@@ -44,7 +44,7 @@ function freshState() {
     offices: { production: 0, demo: 0 },
     createdLabels: [], lastLabel: null, lastTrack: null,
     refused: {}, // requests answered with 429, per op
-    history: [], payments: [], awbCalls: 0, payCalls: 0, // report data seeded with {history, payments}
+    history: [], payments: [], statuses: {}, awbCalls: 0, payCalls: 0, lastAwb: null, // report data seeded with {history, payments, statuses}
     officesAcceptEncoding: null, // what the last getOffices request accepted (the relay asks for identity)
     trackAcceptEncoding: null,   // the same for getShipmentStatuses
     nextNum: 1051602900001,
@@ -55,6 +55,7 @@ let FAULTS = {};
 let BIG = false;
 let EXTRA = []; // extra raw offices appended to the production list (e.g. "a new office opened")
 let HEAVY = false; // tracking replies at a real Econt reply's size
+let NO_SIDE = false;
 
 const LISTS = { production: productionOffices(), demo: demoOffices() };
 let BIG_LIST = null;
@@ -338,7 +339,8 @@ async function handleEcont(req, res, mode, service) {
   if (service === 'Shipments/ShipmentService.getMyAWB.json') {
     return withFault(req, res, 'awb', async () => {
       if (!authOk) { authFailure(res); return null; }
-      STATE.awbCalls++;
+      STATE.awbCalls++; STATE.lastAwb = body;
+      if (NO_SIDE && 'side' in body) { econtError(res, 400, 'Невалиден параметър side'); return null; }
       const from = Date.parse(body.dateFrom + 'T00:00:00Z'), to = Date.parse(body.dateTo + 'T23:59:59Z');
       const made = STATE.createdLabels.filter((l) => l.mode === mode).map((l) => ({ shipmentNumber: String(l.number), createdDate: l.at, status: l.deleted ? 'Анулирана' : 'Очаква предаване към Еконт',
         cdAmount: (l.label.services && l.label.services.cdAmount) || 0, cdCurrency: '€', courierServiceAmount: 6.4, courierServiceCurrency: '€', courierServiceMasterPayer: l.label.paymentSenderMethod ? 'sender' : 'receiver', receiverPhone: l.phone }));
@@ -352,7 +354,7 @@ async function handleEcont(req, res, mode, service) {
       if (!authOk) { authFailure(res); return null; }
       STATE.payCalls++;
       const from = Date.parse(body.dateFrom + 'T00:00:00Z'), to = Date.parse(body.dateTo + 'T23:59:59Z');
-      const rows = STATE.payments.filter((r) => r.at >= from && r.at <= to).map((r) => ({ num: r.num, type: 'cd', payType: 'bank', payDate: r.at, amount: r.amount, currency: r.currency || '€', createdTime: r.at }));
+      const rows = STATE.payments.filter((r) => r.at >= from && r.at <= to).map((r) => ({ num: r.num, type: r.type || 'CD', payType: 'bank', payDate: r.at, amount: r.amount, currency: r.currency || '€', createdTime: r.at }));
       return { status: 200, obj: { PaymentReportRows: rows.length ? rows : null } };
     });
   }
@@ -400,7 +402,7 @@ async function handleEcont(req, res, mode, service) {
         obj: {
           shipmentStatuses: nums.map((n, i) => (/^9999/.test(n)
             ? { status: null, error: { type: 'ExInvalidParam', message: '', innerErrors: [{ message: 'Пратка ' + n + ' не е намерена' }] } }
-            : { status: (HEAVY ? heavyStatus : shipmentStatus)(n, i), error: null })),
+            : { status: Object.assign((HEAVY ? heavyStatus : shipmentStatus)(n, i), STATE.statuses[n]), error: null })),
         },
       };
     });
@@ -410,7 +412,7 @@ async function handleEcont(req, res, mode, service) {
 
 function applyControl(c) {
   if (!c || typeof c !== 'object') return;
-  if (c.reset) { STATE = freshState(); FAULTS = {}; BIG = false; EXTRA = []; HEAVY = false; }
+  if (c.reset) { STATE = freshState(); FAULTS = {}; BIG = false; EXTRA = []; HEAVY = false; NO_SIDE = false; }
   if (c.faults && typeof c.faults === 'object') {
     for (const [op, f] of Object.entries(c.faults)) {
       if (f == null) delete FAULTS[op];
@@ -425,6 +427,8 @@ function applyControl(c) {
   if (c.heavyTracking != null) HEAVY = !!c.heavyTracking;
   if (Array.isArray(c.history)) STATE.history = c.history;
   if (Array.isArray(c.payments)) STATE.payments = c.payments;
+  if (c.statuses) STATE.statuses = c.statuses;   // number -> fields that differ from the usual tracking status
+  if (c.noSide != null) NO_SIDE = !!c.noSide;     // getMyAWB rejects the `side` filter
 }
 
 function handler(req, res) {
