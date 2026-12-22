@@ -56,7 +56,7 @@ const I18N = {
     rep_title: 'Отчет за {y}', rep_month: 'Месец', rep_n: 'Пратки', rep_cod: 'Оборот', rep_paid: 'Изплатено', rep_ship: 'Доставка', rep_ret: 'Върнати', rep_total: 'Общо {y}',
     rep_loading: 'Зареждам от Еконт: {i} от {n} месеца', rep_done: 'Данните са от Еконт.', rep_failed: 'Не успях да заредя всичко от Еконт: {err}. Показвам каквото имам.', rep_prev: 'Предишна година', rep_next: 'Следваща година', rep_refresh: 'Зареди отново от Еконт',
     rep_months: ['Януари', 'Февруари', 'Март', 'Април', 'Май', 'Юни', 'Юли', 'Август', 'Септември', 'Октомври', 'Ноември', 'Декември'],
-    rep_note: 'Оборот е сборът на наложените платежи. Изплатено са парите, които Еконт ти е превел. Доставка е цената на пратките, които си платил ти. Сумите в лева са превърнати в евро. Еконт дава списъка с пратки само за последните месеци: където пише ‒, има само изплатеното.',
+    rep_note: 'Оборот е сборът на наложените платежи. Изплатено са парите, които Еконт ти е превел в този месец, затова може да включва пратки от предишния и да е повече от оборота. Доставка е цената на пратките, които си платил ти. Сумите в лева са превърнати в евро. Където пише ‒, Еконт не даде списък с пратки за месеца и се вижда само изплатеното.',
     // settings
     settings_h: 'Настройки',
     set_account: 'Профил в Еконт', set_account_d: 'Потребителското име и паролата ти за Еконт. Паролата остава на това устройство, криптирана с PIN.',
@@ -221,7 +221,7 @@ const I18N = {
     rep_title: 'Report for {y}', rep_month: 'Month', rep_n: 'Parcels', rep_cod: 'Turnover', rep_paid: 'Paid out', rep_ship: 'Delivery', rep_ret: 'Returned', rep_total: 'Total {y}',
     rep_loading: 'Loading from Econt: {i} of {n} months', rep_done: 'The figures come from Econt.', rep_failed: 'Could not load everything from Econt: {err}. Showing what I have.', rep_prev: 'Previous year', rep_next: 'Next year', rep_refresh: 'Load again from Econt',
     rep_months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
-    rep_note: 'Turnover is the sum of the cash on delivery amounts. Paid out is the money Econt transferred to you. Delivery is what you paid for parcels you sent as the payer. Leva amounts are converted to euro. Econt lists shipments only for recent months: where it shows ‒, only the payouts are known.',
+    rep_note: 'Turnover is the sum of the cash on delivery amounts. Paid out is the money Econt transferred to you that month, so it can include parcels from the month before and be more than the turnover. Delivery is what you paid for parcels you sent as the payer. Leva amounts are converted to euro. Where it shows ‒, Econt gave no list of shipments for that month, so only the payouts are known.',
     // settings
     settings_h: 'Settings',
     set_account: 'Econt account', set_account_d: 'Your Econt username and password. The password stays on this device, encrypted with your PIN.',
@@ -657,6 +657,7 @@ const api = async (path, body, opts) => {
         // Server and Econt messages are shown as written, minus their dashes (house style).
         if (j && typeof j.error === 'string') j.error = noDash(j.error);
         if (j && typeof j.officesError === 'string') j.officesError = noDash(j.officesError);
+        if (LANG === 'en' && j && typeof j.errorEn === 'string') j.error = j.errorEn;
         return j;
       } catch { kind = 'waking'; }
     } catch { kind = navigator.onLine === false ? 'offline' : 'net'; }
@@ -1060,7 +1061,7 @@ async function repLoadMonth(key, force) {
   const pay = await api('/api/report/pay', { creds: c, dateFrom: from, dateTo: to }, { passThrough: 'reply_cut' });
   if (!pay || pay.ok === false) return pay || { ok: false, error: t('net_down') };
   const m = Object.assign(EcontReport.sumShipments(list), { paid: EcontReport.sumPayments(pay), at: Date.now() });
-  // Econt lists shipments only for recent months: none listed while money was paid
+  // Econt does not list every month (why is not documented): none listed while money was paid
   // out means "no data", not "no parcels".
   if (!list.length && m.paid > 0) Object.assign(m, { n: null, cod: null, ship: null, ret: null });
   const st2 = repStore(); (st2[mode] = st2[mode] || {})[key] = m; repSave(st2);
@@ -1604,11 +1605,18 @@ async function doPreview(ev) {
 }
 // The one success moment: the digits of the new number settle in once, and a
 // short buzz on phones. Nothing moves (or buzzes) when reduced motion is asked for.
+// The number in groups of four, as on the label ("1051 6029 0000 1"), so it reads out
+// over the phone. The gaps are margins: copying or selecting it gives plain digits.
+function groupNumber(el) {
+  const num = el.textContent;
+  if (!/^\d{8,}$/.test(num)) return;
+  el.innerHTML = num.match(/\d{1,4}/g).map((g) => `<span class="g">${g}</span>`).join('');
+}
 let _revealT = 0;
 function revealNumber() {
   const el = $('shipNum'), card = $('result'), num = el.textContent;
   clearTimeout(_revealT); card.classList.remove('revealing'); el.removeAttribute('aria-label');
-  if (!/^\d+$/.test(num) || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  if (!/^\d+$/.test(num) || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { groupNumber(el); return; }
   // During the reveal the digits are separate boxes; they read as one number, and
   // the plain text comes back as soon as the moment is over.
   el.setAttribute('aria-label', num);
@@ -1625,7 +1633,7 @@ function settleReveal() {
   $('result').classList.remove('revealing'); el.removeAttribute('aria-label');
   if (!el.querySelector('.d')) return;
   const sel = getSelection(), had = sel && sel.rangeCount > 0 && el.contains(sel.anchorNode);
-  el.textContent = el.textContent;
+  groupNumber(el);
   if (had) { const r = document.createRange(); r.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(r); }
 }
 // Bring the new waybill into view with its number clear of the sticky top bar (html's
@@ -2691,7 +2699,7 @@ function detailRows(p, local) {
   add(t('d_recipient'), p.recipient); add(t('d_phone'), p.recipientPhone);
   add(t('d_office'), p.office || p.receiverAddress); add(t('d_storage'), p.storageOffice);
   add(t('d_sender'), p.sender); add(t('d_sender_office'), p.senderOffice);
-  add(t('d_type'), p.type); add(t('d_packs'), p.packCount);
+  add(t('d_type'), /^pack$/i.test(p.type || '') ? t('shiptype_pack') : /^document$/i.test(p.type || '') ? t('shiptype_doc') : p.type); add(t('d_packs'), p.packCount);
   add(t('d_weight'), p.weight != null ? p.weight + ' ' + t('kg') : null); add(t('d_contents'), p.description);
   add(t('d_review'), reviewLabel(local && local.reviewMode));
   add(t('d_sent'), p.sendTime ? fmtDateTime(p.sendTime) : null);
@@ -2996,7 +3004,7 @@ function applyTheme(theme) {
   syncThemeBtnLabel();
   syncThemeColor();
 }
-// Browser toolbar colour: Geist background-100 in every view.
+// Browser toolbar colour: background-100 in every view.
 function syncThemeColor() {
   const meta = document.querySelector('meta[name="theme-color"]'); if (!meta) return;
   meta.content = document.documentElement.getAttribute('data-theme') === 'dark' ? '#0a0a0a' : '#ffffff';

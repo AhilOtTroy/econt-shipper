@@ -13,32 +13,35 @@ try {
 } catch (e) {}
 </script>
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="preload" href="/fonts/geist-400-700-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/geist-400-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://tessdata.projectnaptha.com" crossorigin>
 <link rel="dns-prefetch" href="https://tessdata.projectnaptha.com">
 <title>Econt Shipper: от текст до пратка</title>
 <style>
-  /* Self-hosted Geist Sans (OFL, see /fonts/LICENSE.txt): no third-party requests. */
-  @font-face { font-family: 'Geist'; font-style: normal; font-weight: 400 900; font-display: swap; src: url(/fonts/geist-400-700-cyrillic.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
-  @font-face { font-family: 'Geist'; font-style: normal; font-weight: 400 900; font-display: swap; src: url(/fonts/geist-400-700-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  /* Self-hosted Golos Text (OFL, see /fonts/LICENSE.txt), a typeface drawn Cyrillic-first. */
+  @font-face { font-family: 'Golos Text'; font-style: normal; font-weight: 400 900; font-display: swap; src: url(/fonts/golos-text-cyrillic.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: 'Golos Text'; font-style: normal; font-weight: 400 900; font-display: swap; src: url(/fonts/golos-text-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
   /* ===================== TOKENS =====================
-     Vercel's Geist language across every view: background-100 page, the neutral gray
+     Base tokens (neutral gray scale, status colours); the label layer at the end of this
+     sheet sets the house look. Originally Geist's scale: background-100 page, the neutral gray
      scale, gray-alpha hairlines, black primary buttons, 6px controls, 8px large
      buttons, 12px surfaces, round badges. Colour only carries meaning: blue is focus
      and work in progress, green is done, amber asks you to look, red is an error.
      "locl" stays off on body so macOS never swaps in Bulgarian-locale glyphs. */
   :root {
     color-scheme: light;
-    --font-text: "Geist", "Segoe UI", Roboto, Arial, sans-serif;
+    --font-text: "Golos Text", "Segoe UI", Roboto, Arial, sans-serif;
     --g-bg-100: #ffffff; --g-bg-200: #fafafa;
-    --g-gray-100: #f2f2f2; --g-gray-200: #ebebeb; --g-gray-300: #e6e6e6; --g-gray-500: #c9c9c9; --g-gray-700: #8f8f8f; --g-gray-900: #666666; --g-gray-1000: #171717;
+    --g-gray-100: #f1f2f3; --g-gray-200: #e7e8ea; --g-gray-300: #dddfe2; --g-gray-500: #c2c5ca; --g-gray-700: #868a91; --g-gray-900: #555a61; --g-gray-1000: #000000;
     --g-alpha-100: rgba(0,0,0,.04); --g-alpha-200: rgba(0,0,0,.07);
     --g-border: rgba(0,0,0,.08); --g-border-strong: rgba(0,0,0,.15); --g-border-hover: rgba(0,0,0,.25); --g-border-focus: rgba(0,0,0,.5);
-    --g-btn-hover: #383838; --g-btn-press: #4d4d4d; --g-seg-on: #ffffff;
+    --g-btn-hover: #2b2b2b; --g-btn-press: #444444; --g-seg-on: #ffffff;
+    /* Packing-tape yellow: the one accent. Only the main action and the active tab. */
+    --tape: #ffd12e; --tape-press: #f2c000; --ink: #000000; --rule: 1.5px;
     --g-blue-100: hsl(212 100% 97%); --g-blue-200: hsl(210 100% 96%); --g-blue-300: hsl(210 100% 94%);
     --g-blue-400: hsl(209 100% 90%); --g-blue-700: hsl(212 100% 48%); --g-blue-800: hsl(212 100% 41%); --g-blue-900: hsl(211 100% 42%);
     --g-green-200: hsl(120 60% 95%); --g-green-700: hsl(131 41% 46%); --g-green-900: hsl(133 50% 32%);
@@ -64,6 +67,7 @@ try {
     --g-alpha-100: rgba(255,255,255,.06); --g-alpha-200: rgba(255,255,255,.1);
     --g-border: rgba(255,255,255,.145); --g-border-strong: rgba(255,255,255,.2); --g-border-hover: rgba(255,255,255,.3); --g-border-focus: rgba(255,255,255,.55);
     --g-btn-hover: #cccccc; --g-btn-press: #b3b3b3; --g-seg-on: #292929;
+    --tape: #ffd12e; --tape-press: #f2c000; --ink: #f2f2f2;
     --g-blue-100: hsl(216 50% 12%); --g-blue-200: hsl(214 59% 15%); --g-blue-300: hsl(213 71% 20%);
     --g-blue-400: hsl(212 78% 23%); --g-blue-700: hsl(212 100% 48%); --g-blue-800: hsl(212 100% 41%); --g-blue-900: hsl(210 100% 66%);
     --g-green-200: hsl(137 50% 12%); --g-green-700: hsl(131 41% 46%); --g-green-900: hsl(131 43% 57%);
@@ -713,6 +717,49 @@ try {
     *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
     html { scroll-behavior: auto; }
   }
+
+  /* ===================== THE LABEL =====================
+     The look of the thermal waybill a seller sticks on every box: black ink on white,
+     solid ruled outlines instead of soft shadows, small corners, and one accent, the
+     yellow of packing tape, kept for the main action and the tab you are on. The
+     waybill number is the one big thing, set in fours so it reads out over the phone. */
+  button, .btnlink { border-radius: 4px; box-shadow: inset 0 0 0 var(--rule, 1.5px) var(--g-border-strong); }
+  .primary, .go { background: var(--tape); color: #000; box-shadow: inset 0 0 0 2px #000; font-weight: 600; }
+  @media (hover: hover) { .primary:hover, .go:hover { background: var(--tape-press); } }
+  .primary:active, .go:active { background: var(--tape-press); }
+  .tertiary, .lnk, .icon, .tabs .tab, .segmini button, .topbar .lang { box-shadow: none; }
+  :where(input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea) { border-radius: 4px; border-width: 1.5px; }
+  :where(input:not([type=checkbox]), select, textarea):focus { border-color: var(--ink); box-shadow: none; }
+  .segmini { border-radius: 4px; }
+  .segmini button { border-radius: 3px; }
+  .segmini button.active { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--g-bg-100); }
+  .tabs { border-bottom: 2px solid var(--ink); }
+  .tabs .tab { font-weight: 500; }
+  .tabs .tab.active { font-weight: 700; }
+  .seg-ind { height: 6px; bottom: -2px; background: var(--tape); box-shadow: inset 0 0 0 1.5px #000; border-radius: 1px; }
+  .fs { border-top: var(--rule, 1.5px) solid var(--ink); }
+  .res-card { border-radius: 6px; box-shadow: none; border: 2px solid var(--ink); border-top-width: 10px; }
+  .ok-num { font-weight: 800; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
+  .ok-num { font-size: min(52px, 10.5cqi); }
+  .ok-num .d:nth-child(4n), .ok-num .g:not(:last-child) { margin-right: .24em; }
+  .res-dot { border-radius: 1px; }
+  .parcel, .brow { border-top-color: var(--g-border-strong); }
+  #batchList, .plist:has(> .parcel) { border-radius: 6px; box-shadow: 0 0 0 1.5px var(--ink); }
+  .composer { border-width: 1.5px; border-radius: 6px; }
+  .rep thead th { color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--ink); }
+  .rep tfoot td { border-top: 2px solid var(--ink); }
+  .match { border-radius: 3px; }
+  /* Landing: the same label, the same tape. Pins are numbered tags, not blue dots. */
+  .ld .ld-btn { background: var(--tape); color: #000; box-shadow: inset 0 0 0 2px #000; border-radius: 4px; font-weight: 600; }
+  @media (hover: hover) { .ld .ld-btn:hover { background: var(--tape-press); } }
+  .ld .ld-btn:active { background: var(--tape-press); }
+  .ld-wb { border-radius: 6px; box-shadow: none; border: 2px solid var(--ink); border-top-width: 10px; }
+  .ld-wb-head { border-bottom: var(--rule, 1.5px) solid var(--ink); }
+  .ld-wb-num { font-weight: 800; letter-spacing: .01em; }
+  .ld-bubble mark::after, .ld-pin { border-radius: 3px; background: var(--g-gray-200); color: var(--ink); }
+  .ld-bubble mark { background: transparent; box-shadow: inset 0 -.45em 0 color-mix(in srgb, var(--tape) 55%, transparent); }
+  .ld-bubble mark.on, .ld-wb-row.on { background: color-mix(in srgb, var(--tape) 45%, transparent); }
+  .ld-bubble mark.on::after, .ld-wb-row.on .ld-pin { background: #000; color: var(--tape); }
 </style>
 </head>
 <body>
@@ -1295,7 +1342,7 @@ try {
       </div>
       <p class="pl-sub" id="repStatus" role="status"></p>
       <div class="rep-wrap"><table class="rep" id="repTable"></table></div>
-      <p class="muted rep-note" data-i18n="rep_note">Оборот е сборът на наложените платежи. Изплатено са парите, които Еконт ти е превел. Доставка е цената на пратките, които си платил ти. Сумите в лева са превърнати в евро. Еконт дава списъка с пратки само за последните месеци: където пише ‒, има само изплатеното.</p>
+      <p class="muted rep-note" data-i18n="rep_note">Оборот е сборът на наложените платежи. Изплатено са парите, които Еконт ти е превел в този месец, затова може да включва пратки от предишния и да е повече от оборота. Доставка е цената на пратките, които си платил ти. Сумите в лева са превърнати в евро. Където пише ‒, Еконт не даде списък с пратки за месеца и се вижда само изплатеното.</p>
     </div>
   </div>
 

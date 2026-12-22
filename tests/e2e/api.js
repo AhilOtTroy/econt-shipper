@@ -55,8 +55,8 @@ const CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
     ok(`GET /${f}: same bytes as public/${f}, no-cache, nosniff`, r.status === 200 && /javascript/.test(r.headers.get('content-type')) && r.headers.get('cache-control') === 'no-cache'
       && r.headers.get('x-content-type-options') === 'nosniff' && sha(body) === sha(fs.readFileSync(path.join(ROOT, 'public', f))), r.status + ' ' + r.headers.get('content-type') + ' ' + r.headers.get('cache-control'));
   }
-  { const r = await get('/fonts/geist-400-700-latin.woff2');
-    ok('fonts are kept a year (immutable)', r.status === 200 && r.headers.get('cache-control') === 'public, max-age=31536000, immutable' && /font\/woff2/.test(r.headers.get('content-type')), r.headers.get('cache-control') + ' ' + r.headers.get('content-type'));
+  for (const f of ['golos-text-cyrillic.woff2', 'golos-text-latin.woff2']) { const r = await get('/fonts/' + f);
+    ok('fonts are kept a year (immutable): ' + f, r.status === 200 && r.headers.get('cache-control') === 'public, max-age=31536000, immutable' && /font\/woff2/.test(r.headers.get('content-type')), r.headers.get('cache-control') + ' ' + r.headers.get('content-type'));
     await r.arrayBuffer();
     const m = await get('/manifest.webmanifest'); await m.arrayBuffer();
     ok('manifest revalidates', m.status === 200 && m.headers.get('cache-control') === 'no-cache', m.headers.get('cache-control'));

@@ -1,4 +1,4 @@
-Geist Sans, Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font).
+Golos Text, Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text).
 Licensed under the SIL Open Font License 1.1: https://openfontlicense.org
-Self-hosted (cyrillic + latin subsets of the variable font, taken from Google Fonts) so the
-app makes no third-party font requests.
+Self-hosted (cyrillic + latin subsets of the variable font, weights 400 to 900, from the
+@fontsource-variable/golos-text package) so the app makes no third-party font requests.
