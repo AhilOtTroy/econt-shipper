@@ -1,9 +1,9 @@
 'use strict';
 
-// Golden test: the parser and the office matching that moved into the browser
-// (public/core/parser.js, public/core/match.js) must give exactly the outputs the
-// old server gave. tests/golden/*.json were captured from commit 724526c by
-// tests/capture-golden.js; any drift fails here, loudly, with the first difference.
+// Golden test: the parser and the office finder (public/core/parser.js,
+// public/core/match.js) must give exactly the saved answers in tests/golden/*.json.
+// Any drift fails here, loudly, with the first difference. After a change that is meant
+// to change answers: node tests/capture-golden.js, then read the git diff.
 //
 //   node tests/parser-golden.js
 
@@ -14,12 +14,13 @@ const M = require(path.join(ROOT, 'public/core/match.js'));
 const T = require(path.join(ROOT, 'public/core/track.js'));
 const { productionOffices, demoOffices } = require('./fixtures/offices');
 const { edgeCases } = require('./golden/edge-cases');
+const A = require('./golden/answers');
 const G = (f) => require(path.join(__dirname, 'golden', f));
 
 const results = [];
 const started = Date.now();
 const ok = (name, cond, extra) => results.push((cond ? 'PASS ' : 'FAIL ') + name + (extra ? ' :: ' + extra : ''));
-const json = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v));
+const json = A.json;
 
 // First difference between two JSON values, as "path: expected vs got".
 function diff(a, b, at) {
@@ -60,41 +61,26 @@ async function groupAsync(name, items, fn) {
 
   // 1. Parser functions.
   const parser = G('parser.json');
-  group('parser: parseMessage', parser, (g) => diff(g.parseMessage, json(P.parseMessage(g.text))) && g.text.slice(0, 60) + ' -> ' + diff(g.parseMessage, json(P.parseMessage(g.text))));
-  group('parser: parseMessage(stripNoise)', parser, (g) => diff(g.parseClean, json(P.parseMessage(P.stripNoise(g.text)))));
-  group('parser: stripNoise', parser, (g) => diff(g.stripNoise, P.stripNoise(g.text)));
-  group('parser: splitBatch', parser, (g) => diff(g.splitBatch, json(P.splitBatch(g.text))));
-  group('parser: splitBatch rows parsed', parser, (g) => diff(g.splitParsed, json(P.splitBatch(g.text).map((c) => P.parseMessage(c)))));
-  group('parser: namedParcelCount/countPhones/findWaybill/phoneIndexOf', parser, (g) => diff(
-    [g.namedParcelCount, g.countPhones, g.findWaybill, g.phoneIndexOf],
-    [P.namedParcelCount(g.text), P.countPhones(g.text), P.findWaybill(g.text), P.phoneIndexOf(g.text)]));
+  const read = new Map(parser.map((g) => [g, A.parserAnswer(g)]));
+  for (const k of ['parseMessage', 'parseClean', 'stripNoise', 'splitBatch', 'splitParsed']) {
+    group('parser: ' + k, parser, (g) => { const d = diff(g[k], read.get(g)[k]); return d && g.text.slice(0, 60) + ' -> ' + d; });
+  }
+  group('parser: namedParcelCount/countPhones/findWaybill/phoneIndexOf', parser, (g) => ['namedParcelCount', 'countPhones', 'findWaybill', 'phoneIndexOf'].map((k) => diff(g[k], read.get(g)[k])).find(Boolean));
   const kinds = parser.reduce((a, g) => { a[g.kind] = (a[g.kind] || 0) + 1; return a; }, {});
   ok('golden set has 300+ messages', parser.length >= 300, JSON.stringify(kinds));
 
-  // 2. The old /api/parse, now parseSingle in the browser.
+  // 2. One message (parseSingle), 3. a paste of many (parseBatch): the fields read and
+  // the offices found. Every fourth again with the office list read back from
+  // localStorage (JSON), as the browser keeps it.
   const load = (list) => async () => list;
-  // `sure` (preselect the office or not) is new since the old server; compared in tests/e2e.
-  const noSure = (r) => { if (r && typeof r === 'object') delete r.sure; return r; };
-  await groupAsync('parseSingle == old /api/parse', G('server-parse.json'), async (g) => {
-    const got = noSure(json(await M.parseSingle(g.text, { lang: g.lang, loadOffices: load(PROD) })));
-    const d = diff(g.response, got);
-    return d && g.text.slice(0, 60) + ' -> ' + d;
-  });
-  // Same answers when the office list was read back from localStorage (JSON).
-  await groupAsync('parseSingle == old /api/parse (list from JSON)', G('server-parse.json').filter((g, i) => i % 4 === 0), async (g) => diff(g.response, noSure(json(await M.parseSingle(g.text, { lang: g.lang, loadOffices: load(PROD_JSON) })))));
+  const said = (g, got) => { const d = diff(g.response, got); return d && g.text.slice(0, 60) + ' -> ' + d; };
+  await groupAsync('parseSingle == saved', G('server-parse.json'), async (g) => said(g, await A.single(g, PROD)));
+  await groupAsync('parseSingle == saved (list from JSON)', G('server-parse.json').filter((g, i) => i % 4 === 0), async (g) => said(g, await A.single(g, PROD_JSON)));
+  await groupAsync('parseBatch == saved', G('server-batch.json'), async (g) => said(g, await A.batch(g, PROD)));
+  await groupAsync('parseBatch == saved (list from JSON, row yields)', G('server-batch.json').filter((g, i) => i % 4 === 1), async (g) => said(g, await A.batch(g, PROD_JSON, { verify: async () => null, yieldRow: () => new Promise((r) => setImmediate(r)) })));
 
-  // 3. The old /api/parse-batch, now parseBatch in the browser.
-  await groupAsync('parseBatch == old /api/parse-batch', G('server-batch.json'), async (g) => {
-    const got = json(await M.parseBatch(g.text, { lang: g.lang, loadOffices: load(PROD), verify: async () => true }));
-    const d = diff(g.response, got);
-    return d && g.text.slice(0, 60) + ' -> ' + d;
-  });
-  await groupAsync('parseBatch == old /api/parse-batch (list from JSON, row yields)', G('server-batch.json').filter((g, i) => i % 4 === 1), async (g) => diff(g.response, json(await M.parseBatch(g.text, {
-    lang: g.lang, loadOffices: load(PROD_JSON), verify: async () => null, yieldRow: () => new Promise((r) => setImmediate(r)),
-  }))));
-
-  // 4. The old office search.
-  group('searchOffices == old /api/offices', G('server-offices.json'), (g) => diff(g.response, json({ ok: true, candidates: M.searchOffices(g.q, PROD) })));
+  // 4. The office search box.
+  group('searchOffices == saved', G('server-offices.json'), (g) => { const d = diff(g.response, A.search(g.q, PROD)); return d && g.q.slice(0, 40) + ' -> ' + d; });
 
   // 4b. Tracking: Econt's reply, read in the browser now, gives what /api/track
   // answered when the relay read it (tests/golden/track.json).
@@ -102,20 +88,7 @@ async function groupAsync(name, items, fn) {
 
   // 5. Edge cases: limits, wrong/missing login, failing office list, demo list.
   const golden = new Map(G('server-edge.json').map((e) => [e.name, e.response]));
-  await groupAsync('edge cases == old server', edgeCases(), async (c) => {
-    const msg = (k) => M.message(c.lang, k);
-    const loadOffices = async () => {
-      if (c.creds === 'missing') throw new Error(msg('missing_creds'));
-      if (c.fault === 'offices502') throw new Error('Econt HTTP 502');
-      return c.creds === 'demo' ? DEMO : PROD;
-    };
-    const verify = async () => (c.creds === 'bad' ? false : c.creds === 'missing' ? null : true);
-    const got = json(c.route === 'batch'
-      ? await M.parseBatch(c.text, { lang: c.lang, loadOffices, verify })
-      : await M.parseSingle(c.text, { lang: c.lang, loadOffices }));
-    const d = diff(golden.get(c.name), noSure(got));
-    return d && c.name + ' -> ' + d;
-  });
+  await groupAsync('edge cases == saved', edgeCases(), async (c) => { const d = diff(golden.get(c.name), await A.edge(c, PROD, DEMO)); return d && c.name + ' -> ' + d; });
 
   // 6. Behaviour the golden files cannot show.
   // A transient failure (the app's server not reachable) fails the read as the old

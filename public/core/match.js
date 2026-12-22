@@ -5,10 +5,10 @@
 // Browser: a plain <script> after core/parser.js, sets window.EcontMatch.
 // Node:    require('./public/core/match.js').
 //
-// parseSingle and parseBatch return exactly what the old routes answered (the
-// golden tests in tests/parser-golden.js hold them to that), so the app around
-// them behaves as before. Where the server reached for Econt, they take an
-// async loadOffices() (and verify() for the login check) from the caller.
+// parseSingle and parseBatch answer in the shape the old routes did, so the app
+// around them needs no change; tests/parser-golden.js and tests/offices.js hold
+// their answers. Where the server reached for Econt, they take an async
+// loadOffices() (and verify() for the login check) from the caller.
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module && module.exports) module.exports = factory(require('./parser.js'));
@@ -16,11 +16,11 @@
 }(typeof self !== 'undefined' ? self : this, function (P) {
 'use strict';
 
-const { parseMessage, matchOffices, splitBatch, stripNoise, findWaybill, stripMoney, countPhones, namedParcelCount, phoneIndexOf, isCommonFirstName } = P;
+const { parseMessage, officeSource, isCustomerOffice, splitBatch, stripNoise, findWaybill, countPhones, namedParcelCount, phoneIndexOf, isCommonFirstName } = P;
 
 // Size limits, as the server had them: a paste that is too big is refused with a
-// message, a very long row is parsed around its phone, a long location phrase is
-// cut to its two ends.
+// message, a very long row is parsed around its phone, a long search is cut to its
+// two ends.
 const LIMITS = {
   BATCH_MAX_TEXT: 80000,    // characters (100 parcels with chat noise fit easily)
   BATCH_MAX_ROWS: 100,
@@ -33,10 +33,10 @@ const LIMITS = {
   ROW_MAX_MS: 1000,
   PARSE_MAX_TEXT: 20000,    // characters of a single message
   CHUNK_PARSE_MAX: 8000,    // characters of one batch row handed to the parser
-  QUERY_MAX: 400,           // characters of a location phrase handed to the matcher
   SEARCH_MAX: 200,          // characters of an office-search query
+  SEARCH_LIST: 12,          // offices the search box offers
 };
-const { BATCH_MAX_TEXT, BATCH_MAX_ROWS, BATCH_BUDGET_MS, ROW_MAX_MS, PARSE_MAX_TEXT, CHUNK_PARSE_MAX, QUERY_MAX, SEARCH_MAX } = LIMITS;
+const { BATCH_MAX_TEXT, BATCH_MAX_ROWS, BATCH_BUDGET_MS, ROW_MAX_MS, PARSE_MAX_TEXT, CHUNK_PARSE_MAX, SEARCH_MAX, SEARCH_LIST } = LIMITS;
 
 // The messages these steps can give, in the app's two languages (the same words
 // the server used to send).
@@ -66,8 +66,7 @@ function message(lang, key, params) {
 }
 
 // Econt's office objects are large (working hours, phones, coordinates, ~4 MB
-// for the whole list). Keep only what matching and the office labels read:
-// parser.js officeHaystack/isCustomerOffice and matchOffices' result shape.
+// for the whole list). Keep only what the office finder and the labels read.
 function trimOffice(o) {
   const a = (o && o.address) || {}, c = a.city || {};
   return {
@@ -99,137 +98,355 @@ const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filt
 // into text; String() could throw on it).
 const textField = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 
-// Per office list (the array): a 3-letter-prefix index over every word of each
-// office's name and address, and the offices grouped by city and by postcode.
-// Built once per list, on first use.
+// ---------- which office ----------
+// Customers write the office in their own words, next to notes that also contain
+// street and town names ("119 купени в България", "Тениска Левски размер М"). So the
+// office is found in steps, and a guess is never passed off as an answer:
 //
-// matchOffices only scores an office when a query token equals one of its
-// words, or one starts with the other (both 4+ letters), or the postcode
-// matches. All three imply a shared 3-letter prefix, so the offices found
-// through the index are a superset of the ones that can score, and running
-// matchOffices on that subset (in the original order) returns exactly what it
-// returns on the whole list, at a fraction of the cost.
-const OFFICE_INDEX = new WeakMap();
-const CITY_PREFIX = new Set(['гр', 'град', 'с', 'село']);
-function officeWords(o) {
-  const out = [];
-  const add = (v, depth) => {
-    if (v == null || depth > 3) return;
-    if (typeof v === 'string' || typeof v === 'number') { for (const w of words(v)) out.push(w); return; }
-    if (typeof v === 'object' && !Array.isArray(v)) for (const k of Object.keys(v)) add(v[k], depth + 1);
-  };
-  add(o && o.name, 0); add(o && o.nameEn, 0); add(o && o.address, 0);
+//   1. officeWords: only the parts of the message that talk about the office count;
+//   2. the town they name decides which offices are looked at, at all;
+//   3. each of those is scored by its name, quarter, street and their numbers
+//      ("Младост 4", "Цар Симеон 133");
+//   4. `sure` needs words that tell the best office apart from its neighbours.
+//      Without them the seller picks from the list.
+
+// The words that say "this is about an office".
+const MARK = new Set(['еконт', 'econt', 'ekont', 'офис', 'офиса', 'офисът', 'office', 'ofis', 'ofisa', 'автомат', 'автомата', 'автоматът',
+  'еконтомат', 'еконтомата', 'econtomat', 'ekontomat', 'апс', 'aps']);
+const APS_WORDS = new Set(['автомат', 'автомата', 'автоматът', 'еконтомат', 'еконтомата', 'econtomat', 'ekontomat', 'апс', 'aps']);
+const isApsName = (s) => words(s).some((w) => APS_WORDS.has(w));
+// The words in front of a street, a quarter or a town: what follows is a place.
+const GEO = new Set(['гр', 'град', 'кв', 'квартал', 'жк', 'ж', 'комплекс', 'ул', 'улица', 'бул', 'булевард', 'бл', 'блок', 'пл', 'площад', 'село', 'район', 'ulica', 'bul', 'kv', 'gr', 'jk']);
+const STREET = new Set(['ул', 'улица', 'бул', 'булевард', 'пл', 'площад', 'ulica', 'bul']);
+const QUARTER = new Set(['кв', 'квартал', 'жк', 'комплекс', 'район', 'kv', 'jk']);
+const REGION = new Set(['обл', 'област', 'общ', 'община']);
+const LINK = new Set(['до', 'в', 'във', 'на', 'при', 'срещу', 'от', 'към', 'и', 'или', 'с', 'със', 'за', 'зад', 'пред', 'близо', 'около', 'к', 'do', 'v', 'na', 'za', 'ili']);
+// After the office word these point at something nearby ("офиса до Сердика"), not at the
+// office's own name.
+const NEAR = new Set(['до', 'срещу', 'при', 'зад', 'пред', 'близо', 'около', 'do']);
+// Said around an office but never part of one.
+const NEUTRAL = new Set(['моля', 'преглед', 'прегледа', 'прегледан', 'тест', 'тества', 'опция', 'опцията', 'възможност', 'без', 'не', 'наложен', 'наложена',
+  'наложения', 'платеж', 'платежа', 'нп', 'сума', 'сумата', 'общо', 'цена', 'лв', 'лева', 'лев', 'евро', 'eur', 'bgn', 'доставка', 'доставката', 'адрес', 'адреса',
+  'адресът', 'получаване', 'град', 'благодаря', 'мерси', 'поздрави', 'здравейте', 'получател', 'тел', 'телефон', 'гсм', 'gsm', 'вх', 'ет', 'ап', 'партер', 'магазин',
+  'преди', 'плащане', 'клон', 'клона', 'най', 'близкия', 'номер', 'no']);
+// Words many offices share: alone they do not single one out.
+const COMMON = new Set(['център', 'центъра', 'централен', 'centar', 'center', 'centur', 'парк', 'гара', 'мол', 'база', 'болница', 'бизнес', 'шосе', 'пазар', 'пазара',
+  'училище', 'университет', 'бц', 'тц', 'мост', 'паметник', 'българия', 'север', 'юг', 'изток', 'запад', 'нов', 'нова', 'стар', 'стара', 'голям', 'малък',
+  'лидл', 'билла', 'била', 'кауфланд', 'фантастико', 'мол', 'супермаркет']);
+// Words in an office's name that say nothing about it.
+const NAME_FILL = new Set(['еконт', 'econt', 'офис', 'еконтомат', 'автомат', 'апс', 'aps', 'ул', 'бул', 'кв', 'жк', 'гр', 'с', 'до', 'на', 'и', 'в', 'при', 'ал', 'св']);
+// Short ways to write a town of two words.
+const TOWN_SHORT = { 'в търново': 'велико търново', 'вел търново': 'велико търново', 'търново': 'велико търново', 'v tarnovo': 'велико търново',
+  'ст загора': 'стара загора', 'н загора': 'нова загора', 'г оряховица': 'горна оряховица', 'д оряховица': 'долна оряховица', 'г делчев': 'гоце делчев' };
+// Towns that are also everyday words, months or names: outside an office clause they
+// count only when nothing else is said in that clause.
+const WORDY_TOWN = new Set(['септември', 'елена', 'роман', 'лом', 'бяла', 'кула', 'завет', 'котел', 'баня', 'троян', 'левски', 'раковски', 'стамболийски',
+  'тервел', 'кубрат', 'исперих', 'искър', 'батак', 'земен', 'съединение', 'опака', 'правец', 'любимец', 'мартен', 'борово', 'средец', 'рила', 'шипка', 'мелник']);
+
+// Latin letters the way customers type Bulgarian ("Mladost", "Chaika", "Turnovo"),
+// brought to the same rough spelling as the Cyrillic word, so the two can be compared.
+const LAT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'j', з: 'z', и: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
+  х: 'h', ц: 'c', ч: 'C', ш: 'S', щ: 'St', ъ: 'a', ь: 'i', ю: 'iu', я: 'ia' };
+const isLatin = (w) => /^[a-z]+$/.test(w);
+const SOUNDS = new Map();
+function sound(w) {
+  let s = SOUNDS.get(w);
+  if (s != null) return s;
+  s = /[а-я]/.test(w) ? w.replace(/[а-я]/g, (c) => LAT[c] || c)
+    : w.replace(/sht/g, 'St').replace(/sh/g, 'S').replace(/ch/g, 'C').replace(/zh/g, 'j').replace(/ts|tz/g, 'c').replace(/ph/g, 'f').replace(/w/g, 'v')
+      .replace(/x/g, 'h').replace(/q|ya|ja/g, 'ia').replace(/yu|ju/g, 'iu').replace(/y/g, 'i').replace(/ck/g, 'k');
+  s = s.replace(/ii+/g, 'i');   // "Тракия", "Trakia", "Trakiya"
+  if (SOUNDS.size > 20000) SOUNDS.clear();
+  SOUNDS.set(w, s);
+  return s;
+}
+// One letter wrong, missing, extra, or two swapped ("Пловидв", "Бургаз").
+function oneSlip(a, b) {
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0; while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+// How a written word stands to an office's word: 1 the word itself, .8 a form of it
+// ("Чайката"), .6 a slip or the word in Latin letters, 0 another word.
+function likeness(q, w) {
+  if (q === w) return 1;
+  if (/\d/.test(q) || /\d/.test(w)) return 0;
+  if (isLatin(q) !== isLatin(w)) { const a = sound(q), b = sound(w); return a === b ? 0.9 : a.length >= 5 && oneSlip(a, b) ? 0.6 : 0; }
+  if (q.length >= 4 && w.length >= 4 && Math.abs(q.length - w.length) <= 3 && (q.startsWith(w) || w.startsWith(q))) return 0.8;
+  return q.length >= 6 && w.length >= 6 && oneSlip(q, w) ? 0.6 : 0;
+}
+const isNum = (w) => /^\d{1,3}[а-яa-z]?$/.test(w);
+// ... or a single letter that names a part of a quarter ("Левски Г").
+const isTag = (w) => isNum(w) || (/^[а-я]$/.test(w) && !LINK.has(w) && !GEO.has(w));
+// "Младост 4", "Дружба-2", "Цар Симеон №133", "Левски Г": a word and the number (or
+// letter) right after it.
+function numbersOf(list) {
+  const out = new Map();
+  for (let i = 1; i < list.length; i++) {
+    const w = list[i - 1] === 'бл' ? 'блок' : list[i - 1];
+    if (w.length >= 3 && !isNum(w) && isTag(list[i]) && !out.has(w)) out.set(w, list[i]);
+  }
   return out;
 }
-function officeIndex(offices) {
-  let ix = OFFICE_INDEX.get(offices);
-  if (ix) return ix;
-  ix = { byPrefix: new Map(), byCity: new Map(), byPost: new Map(), byCode: new Map(), cityOf: [] };
-  const push = (map, k, i) => { const a = map.get(k); if (a) { if (a[a.length - 1] !== i) a.push(i); } else map.set(k, [i]); };
-  offices.forEach((o, i) => {
-    for (const w of officeWords(o)) if (w.length >= 3) push(ix.byPrefix, w.slice(0, 3), i);
-    const city = (o && o.address && o.address.city) || {};
-    const cw = words(city.name);
-    while (cw.length > 1 && CITY_PREFIX.has(cw[0])) cw.shift();
-    const cname = cw.join(' ');
-    if (cname.length >= 3) push(ix.byCity, cname, i);
-    ix.cityOf[i] = cname;
-    if (o && o.code != null) ix.byCode.set(String(o.code), i);
-    if (/^\d{4}$/.test(String(city.postCode || ''))) push(ix.byPost, String(city.postCode), i);
-  });
-  OFFICE_INDEX.set(offices, ix);
-  return ix;
-}
-function fastMatchOffices(q, offices) {
-  const ix = officeIndex(offices);
-  const keys = new Set();
-  for (const w of words(q)) if (w.length >= 3) keys.add(w.slice(0, 3));
-  const pc = (String(q).match(/\b\d{4}\b/) || [])[0];
-  if (pc) keys.add(pc.slice(0, 3));
-  const hit = new Set();
-  for (const k of keys) for (const i of (ix.byPrefix.get(k) || [])) hit.add(i);
-  if (!hit.size) return [];
-  if (hit.size > offices.length / 2) return matchOffices(q, offices);
-  return matchOffices(q, [...hit].sort((a, b) => a - b).map((i) => offices[i]));
-}
 
-// Words in the text after a phone that never name an office: money, review,
-// filler. Kept out of the after-phone office guess below.
-const TAIL_NOISE = new Set([
-  'лв', 'лева', 'лев', 'евро', 'eur', 'euro', 'bgn', 'lv', 'leva', 'наложен', 'наложена', 'наложения', 'платеж', 'платёж', 'нп',
-  'сума', 'сумата', 'общо', 'цена', 'преглед', 'тест', 'без', 'със', 'моля', 'благодаря', 'мерси', 'офис', 'офиса', 'еконт',
-  'econt', 'office', 'град', 'гр', 'до', 'за', 'на', 'от', 'във', 'ще', 'да', 'не', 'или',
-]);
-// A row whose parsed location matched nothing. The usual real case is a listing
-// header before the name and phone, with the office written AFTER the phone
-// ("Яке М\nМария Иванова 0899111222\nВарна Чайка"). So look only at the text after
-// the phone, with the recipient's name taken out, and accept a match only when
-// that text names the office's city (or postcode) AND another word that singles
-// out one office there. Never the whole chunk: Econt addresses are full of
-// streets named after people, so a first name alone would pick some office.
-function afterPhoneOfficeGuess(chunk, parsed, offices) {
-  const at = parsed.phoneRaw ? chunk.indexOf(parsed.phoneRaw) : -1;
-  if (at < 0) return [];
-  const nameWords = new Set(words(parsed.recipientName));
-  const toks = words(stripMoney(capQuery(chunk.slice(at + parsed.phoneRaw.length), QUERY_MAX))).filter((w) => !nameWords.has(w));
-  if (!toks.length) return [];
-  const ix = officeIndex(offices);
-  const joined = ' ' + toks.join(' ') + ' ';
-  let city = null;
-  for (const name of ix.byCity.keys()) if (joined.includes(' ' + name + ' ') && (!city || name.length > city.length)) city = name;
-  const post = city ? null : toks.find((w) => /^\d{4}$/.test(w) && ix.byPost.has(w));
-  if (!city && !post) return [];
-  const pool = (city ? ix.byCity.get(city) : ix.byPost.get(post)).map((i) => offices[i]);
-  const cityWords = new Set(city ? city.split(' ') : []);
-  const rest = toks.filter((w) => !cityWords.has(w) && !TAIL_NOISE.has(w) && !/^\d+$/.test(w));
-  if (!rest.length) return [];
-  const cands = matchOffices(rest.join(' '), pool);
-  if (!cands.length) return [];
-  if (cands.length > 1 && cands[1].score === cands[0].score) return []; // ambiguous: let the user pick
-  return cands;
+// Everything the finder needs to know about an office list, worked out once per list.
+const BOOKS = new WeakMap();
+const TOWN_PREFIX = new Set(['гр', 'град', 'с', 'село']);
+function townName(o) {
+  const w = words(o && o.address && o.address.city && o.address.city.name);
+  while (w.length > 1 && TOWN_PREFIX.has(w[0])) w.shift();
+  return w.join(' ');
 }
-
-// A batch row is shipped to candidates[0] without anyone looking at it, so only a
-// confident match may be returned: not a tie between offices, not a match on the
-// city name (or postcode) alone in a city with several offices ("Варна 30 лв"), and
-// not one made only by a first name ("…звънете на Васил" vs "бул. Васил Левски").
-function confidentMatch(q, cands, offices, source) {
-  if (!cands.length) return false;
-  if (cands.length > 1 && cands[1].score === cands[0].score) return false;
-  const ix = officeIndex(offices);
-  const i = ix.byCode.get(String(cands[0].code));
-  if (i == null) return true;
-  const top = offices[i];
-  const city = (top.address && top.address.city) || {};
-  const cityWords = new Set(words(city.name));
-  const pc = String(city.postCode || '');
-  // A first name counts only when it is in the office's own name ("София Надежда"),
-  // not just in its street ("бул. Васил Левски").
-  const inName = (w) => matchOffices(w, [{ code: top.code, name: top.name }]).length > 0;
-  const hits = new Set(words(stripMoney(q)).filter((w) => !cityWords.has(w) && w !== pc && matchOffices(w, [top]).length && (!isCommonFirstName(w) || inName(w))));
-  if (!hits.size) return (ix.byCity.get(ix.cityOf[i]) || []).length <= 1; // city only: fine if the town has just this office
-  // Some other word points at this office. It must sit in a location clause: one
-  // that also names the town, the postcode or an office/address word ("Еконт Варна
-  // Чайка", "офис Чайка", "9000 Чайка"), or holds nothing but such words ("Пловдив,
-  // Тракия"). Not a product or chatter clause ("Варна, книга Христо Ботев …",
-  // "2 бр. Христо Ботев", "тениска Левски размер М").
-  // (clauses from the original text: the parsed location phrase has lost its commas)
-  for (const clause of stripMoney(source || q).split(/[,;.!?\n()]|\s[-–—]\s/)) {
-    const cw = words(clause);
-    if (!cw.some((w) => hits.has(w))) continue;
-    if (cw.some((w) => cityWords.has(w) || w === pc || LOC_WORDS.has(w))) return true;
-    if (cw.every((w) => hits.has(w) || LOC_WORDS.has(w) || /^\d+$/.test(w))) return true;
+function officeBook(offices) {
+  let book = BOOKS.get(offices);
+  if (book) return book;
+  book = { list: [], towns: new Map(), byPost: new Map(), vocab: new Set(), sounds: new Set() };
+  for (const o of offices) {
+    if (!o || o.code == null || !isCustomerOffice(o)) continue;
+    const a = o.address || {}, town = townName(o), tw = new Set(town.split(' '));
+    const nameAll = words(o.name).filter((w, i, all) => !NAME_FILL.has(w) && !(tw.has(w) && all.indexOf(w) === i));
+    const quarter = words(a.quarter), street = words(a.street), full = words(a.fullAddress);
+    const known = new Set([...quarter, ...street, ...nameAll]);
+    const f = {
+      o, town, aps: !!o.aps || isApsName(o.name),
+      name: nameAll.filter((w, i, all) => w.length >= 2 && !isNum(w) && !(w === 'град' && all.length > 1)), nameNum: numbersOf(nameAll),
+      quarter: quarter.filter((w) => w.length >= 3 && !GEO.has(w)), quarterNum: numbersOf(quarter),
+      street: street.filter((w) => w.length >= 3 && !GEO.has(w)), streetNum: numbersOf(full),
+      other: [...new Set(full)].filter((w) => w.length >= 4 && !known.has(w) && !tw.has(w) && !GEO.has(w)),
+    };
+    const i = book.list.push(f) - 1;
+    if (town.length >= 2) {
+      if (!book.towns.has(town)) book.towns.set(town, []);
+      book.towns.get(town).push(i);
+    }
+    const pc = String((a.city && a.city.postCode) || '');
+    if (/^\d{4}$/.test(pc)) { if (!book.byPost.has(pc)) book.byPost.set(pc, new Set()); book.byPost.get(pc).add(town); }
+    for (const w of [...f.name, ...f.quarter, ...f.street]) { book.vocab.add(w); book.sounds.add(sound(w)); }
   }
-  return false;
+  BOOKS.set(offices, book);
+  return book;
 }
-const LOC_WORDS = new Set(['еконт', 'econt', 'офис', 'офиса', 'office', 'кв', 'квартал', 'жк', 'ж', 'к', 'ул', 'улица', 'бул',
-  'булевард', 'гр', 'град', 'район', 'апс', 'aps', 'автомат', 'еконтомат', 'до', 'на', 'в', 'във', 'при', 'срещу', 'с', 'село']);
+
+// The message cut into clauses, each a list of lowercase words. A dot after an
+// abbreviation ("ул. Цар Симеон", "гр. Варна") does not end a clause: it is set aside
+// as another dot until the cutting is done.
+const ABBR_DOT = /(^|[^\p{L}])(ул|бул|гр|кв|жк|ж|к|бл|вх|ет|ап|пл|с|св|ген|проф|акад|инж|арх|кап|полк|ал|в|г|н|ст|вел|обл|общ|бр|тел|м-н|д-р)\.(?=\s*[\p{L}\d])/giu;
+function clausesOf(text) {
+  let s = String(text);
+  for (let k = 0; k < 2; k++) s = s.replace(ABBR_DOT, (m, pre, w) => pre + w + '\u2024');   // twice: "ж.к."
+  return s.split(/[\n,;|()!?•]+|\s[-–—]+\s|\.(?=\s|$)/).map((raw) => ({ raw: raw.replace(/\u2024/g, '.').replace(/\s+/g, ' ').trim(), w: words(raw) }));
+}
+
+// The towns written in a run of words, longest name first: [{ town, from, to }].
+// `loose` also takes a slip or Latin letters ("Пловидв", "Varna").
+function townsIn(w, book, loose) {
+  const out = [];
+  for (let i = 0; i < w.length; i++) {
+    for (let n = Math.min(3, w.length - i); n >= 1; n--) {
+      const s = w.slice(i, i + n).join(' ');
+      let town = book.towns.has(s) ? s : TOWN_SHORT[s] && book.towns.has(TOWN_SHORT[s]) ? TOWN_SHORT[s] : null, slip = false;
+      if (!town && loose && s.length >= 4 && !book.vocab.has(s)) {
+        const q = sound(s), lat = isLatin(s.replace(/ /g, ''));
+        for (const t of book.towns.keys()) {
+          if (Math.abs(t.length - s.length) > 2 || t.split(' ').length !== n) continue;
+          const u = sound(t);
+          if (lat && q === u) { town = t; slip = false; break; }
+          if (s.length >= 5 && oneSlip(q, u) && !town) { town = t; slip = true; }
+        }
+      }
+      if (!town) continue;
+      const before = w[i - 1];
+      // A street or a region named after a town ("ул. Козлодуй", "обл. Пловдив", "Васил Левски").
+      const notTown = STREET.has(before) || REGION.has(before) || (s === 'търново' && before === 'малко') || (n === 1 && before && WORDY_TOWN.has(s) && isCommonFirstName(before));
+      if (!notTown) out.push({ town, slip, from: i, to: i + n });
+      i += n - 1;
+      break;
+    }
+  }
+  return out;
+}
+
+// Which words of the message are about the office. Returns the towns named, the
+// content words ({ w, tight }), the numbers next to them, and `asked`, the customer's
+// own words for the office. "Tight" words stand in an
+// unbroken row of place words around the office word, the town or "ул."/"кв.";
+// a word after ordinary talk ("Еконт София, искам тениска Левски") is loose: it may
+// order the suggestions but never makes the choice sure.
+function officeWords(source, book) {
+  const isMark = (w) => MARK.has(w), isSkip = (w) => LINK.has(w) || NEUTRAL.has(w) || GEO.has(w) || MARK.has(w);
+  const info = clausesOf(source).map(({ raw, w }) => ({ raw, w, mark: w.findIndex(isMark), towns: townsIn(w, book, false) }));
+  // A clause that names a town without an office word counts when nothing but place
+  // words stand in it, or when the town is not an everyday word.
+  const known = (w) => book.vocab.has(w) || /^\d+$/.test(w) || isNum(w) || isSkip(w) || (w.length >= 4 && isLatin(w) && book.sounds.has(sound(w)));
+  const inTown = (c, i) => c.towns.some((x) => i >= x.from && i < x.to);
+  const pure = (c) => c.w.length > 0 && c.w.every((w, i) => inTown(c, i) || known(w));
+  const empty = (c) => c.w.every((w) => NEUTRAL.has(w) || LINK.has(w) || /^\d+$/.test(w));
+  for (const c of info) { c.pure = pure(c); c.empty = empty(c); }
+  // An office word with a town beats a town on its own, and that beats a town dropped
+  // in ordinary talk ("Тениска ЦСКА София … Еконт Лом").
+  const said = info.some((c) => c.mark >= 0 && c.towns.length), alone = info.some((c) => c.mark < 0 && c.towns.length && c.pure);
+  for (const c of info) c.anchor = c.mark >= 0 || (c.towns.length > 0 && !said && (c.pure || (!alone && c.towns.some((x) => !WORDY_TOWN.has(x.town)))));
+  // No town by name: its postcode ("до 9000 Чайка") ...
+  if (!info.some((c) => c.anchor && c.towns.length)) for (const c of info) {
+    c.w.forEach((w, i) => { const at = /^\d{4}$/.test(w) && book.byPost.get(w); if (at && at.size === 1) c.towns.push({ town: [...at][0], from: i, to: i + 1 }); });
+    if (c.towns.length) c.anchor = true;
+  }
+  // ... or a slip or Latin letters, but only right by an office word or in a short
+  // clause of its own.
+  if (!info.some((c) => c.anchor && c.towns.length)) {
+    for (const c of info) if (c.mark >= 0 || c.w.length <= 3) { c.towns = townsIn(c.w, book, true); if (c.towns.length) { c.anchor = true; c.slip = c.towns.some((x) => x.slip); } }
+  }
+  // Clauses next to an anchor that hold only place words belong to it ("Еконт Варна,
+  // Чайка"); so does one that starts with "ул.", "кв.", "жк".
+  const use = info.map((c) => c.anchor);
+  const chain = (from, step) => { for (let i = from + step; i >= 0 && i < info.length; i += step) { if (info[i].empty) continue; if (use[i]) break; if (info[i].pure || GEO.has(info[i].w[0])) use[i] = true; else break; } };
+  info.forEach((c, i) => { if (c.anchor) { chain(i, 1); chain(i, -1); } });
+  if (!use.some(Boolean)) info.forEach((c, i) => { if (c.pure && !c.empty) use[i] = true; });
+
+  const towns = new Map(), content = new Map(), nums = new Map(), quarters = new Set(), townWords = new Map();
+  let firstTown = 6;
+  const addWord = (w, tight) => { const c = content.get(w); if (!c || (tight && !c.tight)) content.set(w, { w, tight }); };
+  info.forEach((c, k) => {
+    if (!use[k]) return;
+    const { w, mark } = c;
+    for (const x of c.towns) if (!towns.has(x.town)) { towns.set(x.town, firstTown); firstTown = 0; townWords.set(x.town, w.slice(x.from, x.to)); }
+    // Where the unbroken row of place words starts: at the office word, else at the town, else at the first word.
+    const start = mark >= 0 ? mark : c.towns.length ? c.towns[0].from : 0;
+    const take = (i, tight) => { if (!inTown(c, i) && !isSkip(w[i]) && !isNum(w[i]) && w[i].length >= 2 && !/^\d+$/.test(w[i])) addWord(w[i], tight && !(w[i] === 'българия' && !STREET.has(w[i - 1]))); };
+    let tight = true, any = 0;
+    for (let i = start; i < w.length; i++) {
+      if (tight && i > 0 && isTag(w[i]) && w[i - 1].length >= 2) { const key = w[i - 1] === 'бл' ? 'блок' : w[i - 1]; if (key.length >= 3 && !nums.has(key)) nums.set(key, w[i]); continue; }
+      if (GEO.has(w[i])) tight = true;
+      else if (NEAR.has(w[i]) && i > start && !inTown(c, i + 1) && !MARK.has(w[i + 1])) tight = false;   // ("с Еконт до Пловдив" is a town)
+      else if (!inTown(c, i) && !known(w[i])) { if (w[i].length > 2) { addWord(w[i], false); tight = false; } continue; }
+      if (QUARTER.has(w[i - 1]) && tight && !isSkip(w[i])) quarters.add(w[i]);
+      if (inTown(c, i) || (!isSkip(w[i]) && !isNum(w[i]))) any++;
+      take(i, tight);
+    }
+    // Words before the office word: "Варна Чайка, офис Еконт" yes; "тениска Левски до
+    // офис на Еконт София" no (a linking word stands between, and the office follows).
+    tight = !(mark > 0 && any && LINK.has(w[start - 1]));
+    for (let i = start - 1; i >= 0; i--) {
+      if (!inTown(c, i) && !known(w[i])) { if (w[i].length > 2) { addWord(w[i], false); tight = false; } continue; }
+      take(i, tight);
+      if (tight && isNum(w[i]) && i > 0 && w[i - 1].length >= 3 && !nums.has(w[i - 1])) nums.set(w[i - 1], w[i]);
+    }
+  });
+  // For the offices of one town, another town's name in the message is a word like any
+  // other: "София, офис Левски" is an office in Sofia, not the town of Levski.
+  const forTown = new Map();
+  for (const t of towns.keys()) {
+    const extra = [];
+    for (const [u, ws] of townWords) if (u !== t) for (const w of ws) if (!content.has(w)) extra.push({ w, tight: true });
+    forTown.set(t, [...content.values(), ...extra]);
+  }
+  const all = info.filter((c, k) => use[k]);
+  const says = (c) => c.w.some((w) => !isSkip(w) && !/^\d+$/.test(w));   // more than "до офис на Еконт"
+  return { towns, content: [...content.values()], forTown, nums, quarters, asked: all.filter(says).map((c) => c.raw).join(', ').slice(0, 60), slip: all.some((c) => c.slip), aps: all.some((c) => c.w.some((w) => APS_WORDS.has(w))) };
+}
+
+const CLASS_PTS = { name: 10, quarter: 8, street: 8, other: 3 };
+function scoreOffice(f, q) {
+  let score = q.towns.get(f.town) || 0, strong = 0;
+  const hits = new Set(), nameHit = new Set();
+  const content = q.forTown.get(f.town) || q.content;
+  for (const { w, tight } of content) {
+    let best = 0, cls = null, word = null;
+    for (const k of ['name', 'quarter', 'street', 'other']) for (const x of f[k]) {
+      const l = likeness(w, x); if (!l) continue;
+      if (k === 'name' && tight) nameHit.add(x);
+      const p = CLASS_PTS[k] * l;
+      if (p > best) { best = p; cls = k; word = x; }
+    }
+    if (!best) continue;
+    // A first name points at half the streets in Bulgaria ("…звънете на Васил").
+    if (isCommonFirstName(w) && cls !== 'name' && !(f.street.length > 1 && f.street.some((x) => x !== word && content.some((c) => c.tight && likeness(c.w, x))))) best *= 0.2;
+    const common = COMMON.has(w) || COMMON.has(word);
+    if (common) best *= 0.5;
+    if (!tight) best *= 0.4;
+    score += best;
+    if (tight && cls !== 'other' && !common && best >= 4) strong++;
+    if (tight && cls !== 'other') hits.add(word);
+  }
+  // The number next to a word decides between "Младост 1" and "Младост 4".
+  let numbered = false;
+  for (const [w, n] of q.nums) {
+    let seen = false;
+    for (const [m, right, wrong] of [[f.nameNum, 14, -12], [f.quarterNum, 10, -10], [f.streetNum, 14, -8]]) {
+      let x = null; for (const [k, v] of m) if (likeness(w, k) >= 0.8) { x = v; break; }
+      if (x == null) continue;
+      seen = true;
+      if (x === n) { score += right; strong++; hits.add(w + ' ' + n); if (m === f.nameNum) numbered = true; break; }
+      // ("1" and "1А" may be the same place written in a hurry: no say either way)
+      if (parseInt(x, 10) !== parseInt(n, 10) || isNaN(parseInt(n, 10))) { score += wrong; if (m !== f.streetNum) { strong--; break; } }
+    }
+    if (!seen && [...hits].some((h) => likeness(w, h) >= 0.8)) score -= 4;   // a number this office knows nothing about
+  }
+  // "кв. Витоша" is the quarter, not the boulevard or a building named after it.
+  if (q.quarters.size && f.quarter.length && f.quarter.every((x) => [...q.quarters].some((w) => likeness(w, x) >= 0.8) || content.some((c) => c.tight && likeness(c.w, x) >= 0.8))) { score += 6; hits.add('кв ' + f.quarter.join(' ')); }
+  // Every word of the office's own name was written.
+  const full = f.name.length > 0 && f.name.every((x) => nameHit.has(x)) && ![...f.nameNum].some(([k, v]) => !f.name.includes(k) ? false : q.nums.get(k) !== v && ![...q.nums].some(([a, b]) => b === v && likeness(a, k) >= 0.8));
+  if (full) { score += 8; strong++; } else if (nameHit.size) score -= 1.5 * f.name.filter((x) => !nameHit.has(x)).length;
+  if (q.aps) score += f.aps ? 6 : 0; else if (f.aps) score -= 2;
+  return { f, score: Math.round(score * 10) / 10, strong, full, numbered, hits, nameHit };
+}
+
+const PICK_MAX = 8;
+const asCandidate = (f, score) => ({ code: f.o.code, name: f.o.name, address: (f.o.address && f.o.address.fullAddress) || '', city: (f.o.address && f.o.address.city && f.o.address.city.name) || '', postCode: (f.o.address && f.o.address.city && f.o.address.city.postCode) || '', score });
+// The offices a message can mean, best first, and whether the first one is certain:
+// { candidates, sure, town, asked }. `town` is set when the message names a town and no
+// office in it: the list is then every office there. `asked`: the customer's words.
+function findOffice(source, offices, max) {
+  const book = officeBook(offices);
+  const q = officeWords(source, book);
+  const answer = (list, sure, town) => ({ candidates: list, sure: !!sure, town: town || '', asked: q.asked });
+  const none = answer([]);
+  if (!book.list.length) return none;
+  const pool = q.towns.size ? [...new Set([...q.towns.keys()].flatMap((t) => book.towns.get(t) || []))].map((i) => book.list[i]) : book.list;
+  if (!q.towns.size && !q.content.length) return none;
+  const ranked = pool.map((f) => scoreOffice(f, q)).filter((r) => r.score > 0 || q.towns.size).sort((a, b) => b.score - a.score || a.f.o.name.localeCompare(b.f.o.name, 'bg'));
+  if (!ranked.length) return none;
+  const top = ranked[0], rest = ranked.slice(1);
+  if (q.towns.size && pool.length === 1) {
+    // "Еконт Левски": the town, or the office of that name in another town?
+    const same = WORDY_TOWN.has(top.f.town) ? book.list.filter((f) => f.town !== top.f.town && f.name.includes(top.f.town)) : [];
+    return answer([top.f, ...same].slice(0, PICK_MAX).map((f) => asCandidate(f, 0)), !q.slip && !same.length);
+  }
+  const said = ranked.filter((r) => r.hits.size || r.score > 6);
+  // Only the town was understood: every office there by name, automats last (first when
+  // one was asked for).
+  if (q.towns.size && !said.length) {
+    const all = pool.slice().sort((a, b) => (a.aps - b.aps) * (q.aps ? -1 : 1) || a.o.name.localeCompare(b.o.name, 'bg'));
+    return answer(all.map((f) => asCandidate(f, 0)), false, (pool[0].o.address.city || {}).name);
+  }
+  // Another office answers to the same words: "Младост" is also "Младост 1", "Младост 4".
+  // (not when its own name with its own number was written: "Младост 1")
+  const twin = !(top.full && top.numbered) && rest.some((r) => (r.nameHit.size || !q.towns.size) && [...top.hits].every((h) => r.hits.has(h)));
+  // Without a town the office's whole name has to be there ("офис Чайка").
+  const enough = top.strong > 0 && top.hits.size > 0 && (q.towns.size > 0 || top.full);
+  const sure = enough && !twin && !q.slip && (!rest.length || top.score - rest[0].score >= 4);
+  return answer((said.length ? said : ranked).slice(0, max || PICK_MAX).map((r) => asCandidate(r.f, r.score)), sure);
+}
 
 // ---------- the old routes ----------
 
-// The office search box (what /api/offices answered): up to 12 offices.
+// The office search box: what was typed, read as an office: up to 12 offices, or all
+// of a town's when only the town was typed.
 function searchOffices(q, offices) {
-  return matchOffices(capQuery(textField(q), SEARCH_MAX), offices, 12);
+  return findOffice('офис ' + typedWords(capQuery(textField(q), SEARCH_MAX), offices), offices, SEARCH_LIST);
+}
+// Half-typed words are finished: to a town ("пловд"), else to the shortest word that
+// starts so ("цариг"); three letters only when a single word does.
+function typedWords(q, offices) {
+  const book = officeBook(offices), all = [...book.vocab, ...book.towns.keys()];
+  return words(q).map((w) => {
+    if (w.length < 3 || isNum(w) || book.vocab.has(w) || book.towns.has(w) || MARK.has(w) || GEO.has(w)) return w;
+    const fit = [...new Set(all.filter((x) => x.startsWith(w)))].sort((a, b) => a.length - b.length);
+    return fit.find((x) => book.towns.has(x)) || (w.length > 3 || fit.length === 1 ? fit[0] : '') || w;
+  }).join(' ');
 }
 
 // An error from opts.loadOffices: its message is shown as the office error. One
@@ -251,32 +468,24 @@ async function parseSingle(rawText, opts) {
   const parcels = namedParcelCount(text);
   if (parcels >= 2) return { ok: false, code: 'multi_parcel', count: parcels, error: message(lang, 'multi_parcel', { n: parcels }) };
   const parsed = parseMessage(text);
-  let candidates = [], sure = false;
+  let found = { candidates: [], sure: false, town: '', asked: '' };
   if (parsed.deliveryType === 'office') {
     try {
       const offices = await opts.loadOffices();
-      if (parsed.locationText) candidates = matchOffices(capQuery(parsed.locationText, QUERY_MAX), offices);
-      // The location phrase matched nothing (e.g. chatter before the name): try the
-      // text after the phone, with the same guards as a batch row.
-      if (!candidates.length && offices.length) candidates = afterPhoneOfficeGuess(text, parsed, offices);
-      // Sure only when the batch would ship it unseen: no tie, not the town alone in a
-      // town with several offices, not a product or chatter word.
-      sure = !!candidates.length && confidentMatch(parsed.locationText || text, candidates, offices, text);
+      found = findOffice(officeSource(text, parsed), offices);
     } catch (e) {
       if (e && e.transient) return { ok: false, error: errText(e), transient: true, stale: !!e.stale };
       return { ok: true, parsed, candidates: [], officesError: errText(e) };
     }
   }
-  return { ok: true, parsed, candidates, sure };
+  return { ok: true, parsed, candidates: found.candidates, sure: found.sure, town: found.town, asked: found.asked };
 }
 
 // Several parcels in one paste (the old /api/parse-batch). Splits per phone number,
 // parses each chunk, detects existing waybill numbers (those rows are for tracking,
-// not creation), and matches offices from the parsed location phrase. When that
-// phrase is a listing header rather than a location, only the text after the phone
-// is tried, and only with a named city (afterPhoneOfficeGuess). A row with no
-// confident match gets NO candidates, so the UI shows "office missing" instead of
-// preselecting a guess that a batch run would ship to.
+// not creation), and finds each row's office. A row whose office is not certain gets NO
+// candidates, only suggestions (and `town` when just the town was written), so the UI
+// asks instead of preselecting a guess that a batch run would ship to.
 // opts: { lang, loadOffices, verify: async () => true | false | null (null = could
 //   not tell), yieldRow: async () => {} between rows, alive: () => bool, now }
 async function parseBatch(rawText, opts) {
@@ -316,14 +525,12 @@ async function parseBatch(rawText, opts) {
     if (offices && offices.length && parsed.deliveryType === 'office') {
       if (spent > BATCH_BUDGET_MS) skipped = true;
       else {
-        const q = capQuery(parsed.locationText || '', QUERY_MAX);
-        let cands = q ? fastMatchOffices(q, offices) : [];
-        if (cands.length) {
-          // A tie or a city-only match is not shipped to: the row shows "office
-          // missing" and the user picks; the tied offices go back as suggestions.
-          if (confidentMatch(q, cands, offices, chunk)) row.candidates = cands;
-          else { row.ambiguous = true; row.suggestions = cands; }
-        } else row.candidates = afterPhoneOfficeGuess(chunk, parsed, offices);
+        // A batch row is shipped without anyone looking at the office, so only a sure
+        // one is put in it. Otherwise the row asks, and the likely offices go back as
+        // suggestions.
+        const found = findOffice(officeSource(parseWindow(chunk), parsed), offices);
+        if (found.sure) row.candidates = found.candidates;
+        else if (found.candidates.length) { row.ambiguous = true; row.suggestions = found.candidates; if (found.town) row.town = found.town; }
       }
     }
     // (the time between rows, where the page yields or sleeps, never counts)
@@ -336,7 +543,6 @@ async function parseBatch(rawText, opts) {
 
 return {
   LIMITS, MESSAGES, message, trimOffice, capQuery, parseWindow, textField, words,
-  officeIndex, fastMatchOffices, afterPhoneOfficeGuess, confidentMatch, searchOffices,
-  parseSingle, parseBatch,
+  findOffice, searchOffices, parseSingle, parseBatch,
 };
 }));

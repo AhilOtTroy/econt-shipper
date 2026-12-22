@@ -194,9 +194,32 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     ok('N unsure office not preselected', await p.evaluate(() => $('pOffice').value === '' && $('pOffice').options.length > 2), await p.evaluate(() => $('officeHint').textContent));
     await p.click('#createBtn'); await p.waitForTimeout(400);
     ok('N no create without an office', (await state()).createdLabels.filter((l) => l.phone === '0888100041').length === 0);
-    await parse(p, 'Георги Стефанов (WindowA), 0886697341, Еконт Варна Чайка, НП 100 лв, преглед'); await p.waitForTimeout(800);
-    ok('N bracket note not in the name', await p.evaluate(() => $('pName').value === 'Георги Стефанов'), await p.evaluate(() => $('pName').value));
+    await parse(p, 'Борислав Манолов (GreenBag), 0888100043, Еконт Варна Чайка, НП 100 лв, преглед'); await p.waitForTimeout(800);
+    ok('N bracket note not in the name', await p.evaluate(() => $('pName').value === 'Борислав Манолов'), await p.evaluate(() => $('pName').value));
     ok('N sure office preselected', await p.evaluate(() => $('pOffice').value !== ''));
+    // The seller's own note under the order holds a country, a street name in many towns.
+    const office = () => p.evaluate(() => ({ code: $('pOffice').value, n: $('pOffice').options.length, first: $('pOffice').options[0].textContent, hint: $('officeHint').textContent }));
+    await parse(p, 'Иван Петров, 0888100044, Еконт Варна Чайка, НП 110 €, преглед\n119 купени в България, Частно Лице'); await p.waitForTimeout(800);
+    let of = await office();
+    ok('N note under the order does not change the office', of.code === '3333' && /сигурно/.test(of.hint), JSON.stringify(of));
+    await parse(p, 'Иван Петров, 0888100045, Еконт Варна, НП 110 €, преглед\n119 купени в България, Частно Лице'); await p.waitForTimeout(800);
+    of = await office();
+    ok('N only the town: every office there, none picked', of.code === '' && of.n === 6 && of.first === 'Избери офис' && /само градът/.test(of.hint), JSON.stringify(of));
+    await parse(p, 'Иван Петров, 0888100046, Еконт, НП 110 €, преглед'); await p.waitForTimeout(800);
+    of = await office();
+    ok('N no office written: said so', of.code === '' && of.n === 1 && /не пише офис/.test(of.first), JSON.stringify(of));
+    // Several results in the search box are not settled by taking the first.
+    await p.fill('#officeSearch', 'Варна'); await p.click('#officeSearchBtn'); await p.waitForTimeout(700);
+    of = await office();
+    ok('N search with several results asks', of.code === '' && of.n === 6 && of.first === 'Избери офис', JSON.stringify(of));
+    await p.fill('#officeSearch', 'варна чайка'); await p.click('#officeSearchBtn'); await p.waitForTimeout(700);
+    of = await office();
+    ok('N search that names one office takes it', of.code === '3333', JSON.stringify(of));
+    // The same in a paste of several.
+    await parse(p, 'Иван Петров, 0888100047, Еконт Варна Чайка, НП 110 €\n119 купени в България, pp.285\n\nМария Иванова, 0888100048, Еконт Варна, НП 50 €\n119 купени в България'); await p.waitForSelector('#batch:not(.hide)'); await p.waitForTimeout(500);
+    const rows = await p.evaluate(() => BATCH.map((r) => [r.officeCode || '', r.on, batchRowStatus(r).text].join('|')));
+    ok('N paste of two: one ready, one waits for its office', rows.length === 2 && rows[0].startsWith('3333|true|') && rows[1] === '|false|написан е само градът, избери офис', rows.join(' / '));
+    await p.click('#batchCancelBtn').catch(() => {}); await p.waitForTimeout(300);
     await parse(p, 'МАРИЯ ИВАНОВА 0888100042 Еконт Варна Чайка'); await p.waitForTimeout(800);
     ok('N capitals name read', await p.evaluate(() => $('pName').value === 'Мария Иванова'), await p.evaluate(() => $('pName').value));
     await p.click('#createBtn'); await p.waitForSelector('#result:not(.hide)', { timeout: 15000 });

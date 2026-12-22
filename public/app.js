@@ -82,7 +82,7 @@ const I18N = {
     batch_h: 'Няколко пратки наведнъж', batch_found: '{n} пратки: {c} за създаване, {t} за проследяване.', batch_found_c: '{n} пратки за създаване.',
     batch_create: 'Създай избраните', batch_cancel: 'Затвори', batch_run: 'Създавам {i} от {n}…',
     batch_edit: 'Отвори', batch_no_office: 'избери офис', batch_addr_row: 'до адрес: {a}',
-    st_create: 'нова пратка', st_create_cod: 'нова пратка, наложен платеж {amt}', st_create_conv: 'нова пратка, наложен платеж {amt}, около {v}', st_pick: 'няколко офиса пасват, избери един', st_badamt: 'сумата не е число, поправи я', st_baddecl: 'обявената стойност липсва или не е число, отвори реда', st_nocontact: 'липсва име или телефон', st_track: 'има товарителница, ще се проследява', st_missing: 'липсва офис', st_creating: 'създавам…', st_ok: 'създадена: {num}', st_ok_norev: 'създадена: {num}, Еконт не добави преглед', st_tracked: 'добавена за проследяване', st_skip: 'пропусната',
+    st_create: 'нова пратка', st_create_cod: 'нова пратка, наложен платеж {amt}', st_create_conv: 'нова пратка, наложен платеж {amt}, около {v}', st_pick: 'няколко офиса пасват, избери един', st_town: 'написан е само градът, избери офис', st_badamt: 'сумата не е число, поправи я', st_baddecl: 'обявената стойност липсва или не е число, отвори реда', st_nocontact: 'липсва име или телефон', st_track: 'има товарителница, ще се проследява', st_missing: 'липсва офис', st_creating: 'създавам…', st_ok: 'създадена: {num}', st_ok_norev: 'създадена: {num}, Еконт не добави преглед', st_tracked: 'добавена за проследяване', st_skip: 'пропусната',
     batch_done: 'Готово. {parts}.',
     bd_ok1: 'създадена е 1 товарителница', bd_ok: 'създадени са {n} товарителници', bd_tr1: '1 номер е добавен за проследяване', bd_tr: '{n} номера са добавени за проследяване',
     bd_fail1: '1 ред е с грешка', bd_fail: '{n} реда са с грешка', bd_skip1: '1 ред е пропуснат', bd_skip: '{n} реда са пропуснати', bd_wait1: '1 ред чака избор на офис', bd_wait: '{n} реда чакат избор на офис',
@@ -113,7 +113,7 @@ const I18N = {
     dd_site: 'econt.com', dd_site_sub: 'Официалният сайт на Еконт', dd_profile: 'e-Econt профил', dd_profile_sub: 'Пратките в твоя профил',
     reply_copy: 'Натисни, за да копираш', track_link: 'Проследи',
     reply_template: 'Готово! Пратката е подадена.\nТоварителница: {num}\nПроследяване: {url}',
-    match_pick: 'Няколко офиса пасват. Избери верния.', pick_office: 'Избери офис', match_high: 'сигурно съвпадение', match_mid: 'вероятно съвпадение', match_lo: 'провери офиса',
+    match_pick: 'Няколко офиса пасват. Избери верния.', match_town: 'Написан е само градът. Избери офис.', match_lo: 'Провери офиса и го избери.', match_high: 'сигурно съвпадение', pick_office_opt: 'Избери офис',
     // parcels
     parcels_h: 'Твоите пратки', parcels_refresh: 'Обнови статуса',
     clear_all: 'Изчисти всички', clear_confirm: 'Да премахна ли всички пратки от списъка? В Еконт те остават.', del_confirm: 'Да премахна ли пратката от списъка? В Еконт тя остава.', clear_yes: 'Да, премахни всички', del_yes: 'Да, премахни', forget_yes: 'Да, изтрий', no: 'Не', removed: 'Премахната от списъка', del_link: 'Премахни от списъка', cancel_link: 'Анулирай товарителницата', cancel_confirm: 'Да анулирам ли товарителницата в Еконт? Става само преди пратката да е предадена.', cancel_yes: 'Да, анулирай', cancelled: 'Товарителницата е анулирана в Еконт',
@@ -140,7 +140,7 @@ const I18N = {
     a11y_cod_amount: 'Сума на наложения платеж', a11y_decl_amount: 'Сума на обявената стойност', a11y_decl_cur: 'Валута на обявената стойност',
     saved: 'Запазено', creating: 'Създавам…', validated: 'Еконт прие данните',
     est_price: 'Очаквана цена <span class="price">{v}</span>',
-    no_match: 'Няма офис за „{q}“. Потърси по-долу.', office_err: 'Списъкът с офиси не се зареди: {err}',
+    no_match: 'Няма офис за „{q}“. Потърси по-долу.', no_office: 'В съобщението не пише офис. Потърси го по-долу.', office_err: 'Списъкът с офиси не се зареди: {err}',
     demo_hint: 'Демо списък с офиси (около 585). Въведи своя вход в Настройки, за да минеш на истинския профил.',
     wrong_pin: 'Грешен PIN.', forget_confirm: 'Да премахна ли запазения вход за Еконт и настройките от това устройство? Пратките в списъка остават.',
     refreshing: 'Обновявам…', offices_loaded: 'Заредени са {n} офиса.', searching: 'търся…', no_matches: 'няма резултати',
@@ -247,7 +247,7 @@ const I18N = {
     batch_h: 'Several parcels at once', batch_found: '{n} parcels: {c} to create, {t} to track.', batch_found_c: '{n} parcels to create.',
     batch_create: 'Create selected', batch_cancel: 'Close', batch_run: 'Creating {i} of {n}…',
     batch_edit: 'Open', batch_no_office: 'pick an office', batch_addr_row: 'to address: {a}',
-    st_create: 'new parcel', st_create_cod: 'new parcel, cash on delivery {amt}', st_create_conv: 'new parcel, cash on delivery {amt}, about {v}', st_pick: 'several offices match, pick one', st_badamt: 'the amount is not a number, fix it', st_baddecl: 'the declared value is missing or not a number, open the row', st_nocontact: 'name or phone missing', st_track: 'has a waybill, will be tracked', st_missing: 'office missing', st_creating: 'creating…', st_ok: 'created: {num}', st_ok_norev: 'created: {num}, Econt added no inspection', st_tracked: 'added to tracking', st_skip: 'skipped',
+    st_create: 'new parcel', st_create_cod: 'new parcel, cash on delivery {amt}', st_create_conv: 'new parcel, cash on delivery {amt}, about {v}', st_pick: 'several offices match, pick one', st_town: 'only the town is written, pick an office', st_badamt: 'the amount is not a number, fix it', st_baddecl: 'the declared value is missing or not a number, open the row', st_nocontact: 'name or phone missing', st_track: 'has a waybill, will be tracked', st_missing: 'office missing', st_creating: 'creating…', st_ok: 'created: {num}', st_ok_norev: 'created: {num}, Econt added no inspection', st_tracked: 'added to tracking', st_skip: 'skipped',
     batch_done: 'Done. {parts}.',
     bd_ok1: '1 waybill created', bd_ok: '{n} waybills created', bd_tr1: '1 number added to tracking', bd_tr: '{n} numbers added to tracking',
     bd_fail1: '1 row failed', bd_fail: '{n} rows failed', bd_skip1: '1 row skipped', bd_skip: '{n} rows skipped', bd_wait1: '1 row needs an office picked', bd_wait: '{n} rows need an office picked',
@@ -278,7 +278,7 @@ const I18N = {
     dd_site: 'econt.com', dd_site_sub: 'The official Econt website', dd_profile: 'e-Econt account', dd_profile_sub: 'The parcels in your account',
     reply_copy: 'Click or tap to copy', track_link: 'Track',
     reply_template: 'Done! Your parcel is on its way.\nTracking number: {num}\nTrack it: {url}',
-    match_pick: 'Several offices fit. Pick the right one.', pick_office: 'Pick an office', match_high: 'strong match', match_mid: 'likely match', match_lo: 'check the office',
+    match_pick: 'Several offices fit. Pick the right one.', match_town: 'Only the town is written. Pick an office.', match_lo: 'Check the office and pick it.', match_high: 'strong match', pick_office_opt: 'Pick an office',
     // parcels
     parcels_h: 'Your parcels', parcels_refresh: 'Refresh status',
     clear_all: 'Clear all', clear_confirm: 'Remove all parcels from this list? They stay in Econt.', del_confirm: 'Remove this parcel from the list? It stays in Econt.', clear_yes: 'Yes, remove all', del_yes: 'Yes, remove', forget_yes: 'Yes, delete', no: 'No', removed: 'Removed from the list', del_link: 'Remove from list', cancel_link: 'Cancel the waybill', cancel_confirm: 'Cancel this waybill in Econt? Only possible before the parcel is handed over.', cancel_yes: 'Yes, cancel it', cancelled: 'The waybill is cancelled in Econt',
@@ -305,7 +305,7 @@ const I18N = {
     a11y_cod_amount: 'Cash on delivery amount', a11y_decl_amount: 'Declared value amount', a11y_decl_cur: 'Declared value currency',
     saved: 'Saved', creating: 'Creating…', validated: 'Econt accepted the details',
     est_price: 'Estimated price <span class="price">{v}</span>',
-    no_match: 'No office matched "{q}". Search below.', office_err: 'The office list did not load: {err}',
+    no_match: 'No office matched "{q}". Search below.', no_office: 'The message names no office. Search below.', office_err: 'The office list did not load: {err}',
     demo_hint: 'Demo office list (about 585). Enter your own login in Settings to switch to your real account.',
     wrong_pin: 'Wrong PIN.', forget_confirm: 'Remove your saved Econt login and settings from this device? The parcel list stays.',
     refreshing: 'Refreshing…', offices_loaded: 'Loaded {n} offices.', searching: 'searching…', no_matches: 'no matches',
@@ -743,7 +743,7 @@ function officeStatus(key) {
   return { count: c.offices.length, ageMinutes: Math.round((Date.now() - c.at) / 60000), added: c.prevCount ? c.offices.length - c.prevCount : 0 };
 }
 async function searchOfficesLocal(c, q, opts) {
-  try { return { ok: true, candidates: viaJson(EcontMatch.searchOffices(q, await loadOffices(c, false, opts))) }; }
+  try { return Object.assign({ ok: true }, viaJson(EcontMatch.searchOffices(q, await loadOffices(c, false, opts)))); }
   catch (e) { return { ok: false, error: e.message, stale: !!e.stale }; }
 }
 
@@ -847,6 +847,11 @@ async function fillOfficeSelect(sel, q, credsObj) {
   if (!live()) return false;
   if (!r.ok) { sel.innerHTML = `<option value="">${esc(r.error)}</option>`; return true; }   // changed: caller refreshes
   sel.innerHTML = '';
+  // For a parcel, several results are never settled by taking the first one.
+  if (sel === $('pOffice')) {
+    CANDIDATES = r.candidates; OFFICE_SURE = r.sure; OFFICE_TOWN = r.town;
+    if (!r.sure && r.candidates.length > 1) sel.innerHTML = `<option value="">${esc(t('pick_office_opt'))}</option>`;
+  }
   for (const c of (r.candidates || [])) sel.appendChild(officeOption(c));
   if (!sel.options.length) sel.innerHTML = `<option value="">${t('no_matches')}</option>`;
   return true;
@@ -1271,8 +1276,9 @@ async function fetchOfficeStatus() {
 
 // ---------- parse / preview / create ----------
 let CANDIDATES = [];
-// The office match is sure enough to preselect (see EcontMatch.confidentMatch).
-let OFFICE_SURE = false;
+// The first office is certain, so it is preselected (EcontMatch.findOffice). OFFICE_TOWN:
+// the message names only this town, and CANDIDATES are all its offices.
+let OFFICE_SURE = false, OFFICE_TOWN = '';
 let deliverMode = 'office';   // 'office' | 'address' (door)
 let PARSED_ADDR = null;       // last address parsed from a message, for the toggle
 // Switch between office and address (door) delivery, showing the matching fields.
@@ -1385,13 +1391,13 @@ async function doParse(ev, opts) {
     PARSED_CUR = !!(p.cod && p.cod.amount && p.cod.currency);
     $('pName').value = p.recipientName || ''; $('pPhone').value = p.phone || '';
     CANDIDATES = r.candidates || [];
-    OFFICE_SURE = !!r.sure;
+    OFFICE_SURE = !!r.sure; OFFICE_TOWN = r.town || '';
     const sel = $('pOffice'); sel.innerHTML = '';
     if (r.officesError) sel.innerHTML = `<option value="">${esc(t('office_err', { err: r.officesError }))}</option>`;
-    else if (!CANDIDATES.length) sel.innerHTML = `<option value="">${esc(t('no_match', { q: p.locationText }))}</option>`;
+    else if (!CANDIDATES.length) sel.innerHTML = `<option value="">${esc(r.asked ? t('no_match', { q: r.asked }) : t('no_office'))}</option>`;
     else {
       // Not sure: nothing is preselected, so a guess never ships unseen.
-      if (!OFFICE_SURE) sel.innerHTML = `<option value="">${esc(t('pick_office'))}</option>`;
+      if (!OFFICE_SURE) sel.innerHTML = `<option value="">${esc(t('pick_office_opt'))}</option>`;
       for (const c of CANDIDATES) sel.appendChild(officeOption(c));
       sel.value = OFFICE_SURE ? String(CANDIDATES[0].code) : '';
     }
@@ -1560,15 +1566,12 @@ function updateSummary() {
 // Coalesce bursts of input events into a single summary update per frame.
 let _sumRaf = 0;
 function scheduleSummary() { if (!_sumRaf) _sumRaf = requestAnimationFrame(() => { _sumRaf = 0; updateSummary(); }); }
-// Confidence that the auto-picked office is right, from the match score.
+// What to say about the office: certain, or what is missing for it to be.
 function officeMatchHint() {
-  if (CANDIDATES.length && !$('pOffice').value && !OFFICE_SURE) return `<span class="match match-lo">${t('match_pick', { n: CANDIDATES.length })}</span>`;
-  if (!CANDIDATES.length || !$('pOffice').value) return '';
-  const top = CANDIDATES[0].score || 0;
-  const onTop = $('pOffice').value === String(CANDIDATES[0].code);
-  if (onTop && OFFICE_SURE && top >= 12) return `<span class="match match-hi">${t('match_high')}</span>`;
-  if (top >= 6) return `<span class="match match-mid">${t('match_mid')}</span>`;
-  return `<span class="match match-lo">${t('match_lo')}</span>`;
+  if (!CANDIDATES.length) return '';
+  const code = $('pOffice').value, say = (cls, k) => `<span class="match ${cls}">${esc(t(k))}</span>`;
+  if (OFFICE_SURE) return code === String(CANDIDATES[0].code) ? say('match-hi', 'match_high') : '';
+  return code ? '' : say('match-lo', OFFICE_TOWN ? 'match_town' : CANDIDATES.length > 1 ? 'match_pick' : 'match_lo');
 }
 function renderOfficeHint() {
   const hints = [];
@@ -1907,7 +1910,7 @@ const rowDeclBad = (row) => !!(row.ed && row.ed.decl && row.ed.decl.enabled && !
 const rowNeedsPick = (row) => !row.done && !row.trackNum && row.ambiguous && !row.door && !row.officeCode;
 // What a run found wrong with a row and the seller can fix in place. Once the row is
 // edited the note goes, and the status says again what the row will do now.
-const ROW_PROBLEMS = ['st_badamt', 'st_baddecl', 'st_pick', 'st_missing', 'st_nocontact'];
+const ROW_PROBLEMS = ['st_badamt', 'st_baddecl', 'st_pick', 'st_town', 'st_missing', 'st_nocontact'];
 function clearRowProblem(row) {
   const tp = row.statusTpl;
   if (tp && (tp.raw != null || ROW_PROBLEMS.includes(tp.k))) { row.statusTpl = null; row.statusColor = ''; }
@@ -1919,7 +1922,7 @@ function clearRowProblem(row) {
 function batchRowStatus(row) {
   if (row.statusTpl) return { text: row.statusTpl.raw != null ? row.statusTpl.raw : t(row.statusTpl.k, row.statusTpl.p), color: row.statusColor || '', needCod: false };
   if (row.trackNum) return { text: t('st_track'), color: '', needCod: false };
-  if (!(row.door ? rowDoorOk(row) : row.officeCode)) return { text: t(row.ambiguous && !row.door ? 'st_pick' : 'st_missing'), color: 'var(--warn)', needCod: false };
+  if (!(row.door ? rowDoorOk(row) : row.officeCode)) return { text: t(row.ambiguous && !row.door ? (row.town ? 'st_town' : 'st_pick') : 'st_missing'), color: 'var(--warn)', needCod: false };
   if (!String(row.name || '').trim() || !String(row.phone || '').trim()) return { text: t('st_nocontact'), color: 'var(--warn)', needCod: false };
   const d = CONFIG.defaults.cod || {}, amt = parseAmount(row.cod);
   if (isNaN(amt)) return { text: t('st_badamt'), color: 'var(--warn)', needCod: true };
@@ -1994,12 +1997,12 @@ async function doBatchParse(text, seq) {
     if (!r.rows || r.rows.length < 2) return false; // one parcel → normal editor
     BATCH = (r.rows || []).map((row) => {
       const p = row.parsed || {}, cands = row.candidates || [];
-      // A tie between offices comes back as suggestions with no candidate: the row
-      // starts unticked with "pick one", and nothing is preselected.
+      // An office that is not certain comes back as suggestions with no candidate: the
+      // row starts unticked with "pick one", and nothing is preselected.
       const ambiguous = !!row.ambiguous && !cands.length;
       return {
         chunk: row.chunk, parsed: p, candidates: cands, trackNum: row.trackNum || null,
-        ambiguous, suggestions: ambiguous ? (row.suggestions || []) : [],
+        ambiguous, suggestions: ambiguous ? (row.suggestions || []) : [], town: row.town || '',
         on: !ambiguous,
         name: p.recipientName || '',
         phone: p.phone || '',
@@ -2293,7 +2296,7 @@ $('batchCreateBtn').onclick = async () => {
       if (!destOk) {
         const pick = row.ambiguous && !row.door;
         if (pick) row.res = 'wait'; else { fail++; row.res = 'fail'; }
-        set(pick ? 'st_pick' : 'st_missing', null, 'var(--warn)'); step(); continue;
+        set(pick ? (row.town ? 'st_town' : 'st_pick') : 'st_missing', null, 'var(--warn)'); step(); continue;
       }
       if (!o.recipientName || !o.phone) { fail++; row.res = 'fail'; set('st_nocontact', null, 'var(--warn)'); step(); continue; }
       if (isNaN(parseAmount(row.cod))) { fail++; row.res = 'fail'; set('st_badamt', null, 'var(--warn)'); step(); continue; }

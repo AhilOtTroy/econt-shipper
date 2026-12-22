@@ -5,8 +5,8 @@
 // list the browser keeps (6 h in localStorage per mode, a stale copy when Econt
 // is down, count and age in Settings, refresh).
 //
-// 1. The golden answers of the old server (tests/golden, captured from 724526c)
-//    must come out of the scripts as the browser loads them from this runtime,
+// 1. The saved answers (tests/golden, see tests/capture-golden.js) must come out of
+//    the scripts as the browser loads them from this runtime,
 //    with the office list fetched through this runtime's relay and trimmed in
 //    the browser.
 // 2. The app around them: no server call to read a message, the size limits and
@@ -53,8 +53,6 @@ async function apiCalls(p, fn) {
       // Key-order-proof comparison of two JSON values.
       const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((a, kk) => { a[kk] = x[kk]; return a; }, {}) : x));
       const json = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v));
-      // `sure` (preselect the office or not) is new since the old server.
-      const noSure = (r) => { if (r && typeof r === 'object') delete r.sure; return r; };
       const prod = await loadOffices(creds());
       const demo = await loadOffices({ mode: 'demo', username: 'u', password: 'pw' });
       const out = {};
@@ -63,9 +61,9 @@ async function apiCalls(p, fn) {
         for (const it of items) { const r = await fn(it); if (r === true) pass++; else if (!first) first = r; }
         out[name] = { pass, n: items.length, first };
       };
-      await run('parse', gp, async (g) => canon(noSure(json(await EcontMatch.parseSingle(g.text, { lang: g.lang, loadOffices: async () => prod })))) === canon(g.response) || g.text.slice(0, 70));
+      await run('parse', gp, async (g) => canon(json(await EcontMatch.parseSingle(g.text, { lang: g.lang, loadOffices: async () => prod }))) === canon(g.response) || g.text.slice(0, 70));
       await run('batch', gb, async (g) => canon(json(await EcontMatch.parseBatch(g.text, { lang: g.lang, loadOffices: async () => prod, verify: async () => true }))) === canon(g.response) || g.text.slice(0, 70));
-      await run('search', go, async (g) => canon(json({ ok: true, candidates: EcontMatch.searchOffices(g.q, prod) })) === canon(g.response) || g.q);
+      await run('search', go, async (g) => canon(json(Object.assign({ ok: true }, EcontMatch.searchOffices(g.q, prod)))) === canon(g.response) || g.q);
       const golden = new Map(ge.map((e) => [e.name, e.response]));
       await run('edge', edges, async (c) => {
         const msg = (k) => EcontMatch.message(c.lang, k);
@@ -76,14 +74,14 @@ async function apiCalls(p, fn) {
         };
         const verify = async () => (c.creds === 'bad' ? false : c.creds === 'missing' ? null : true);
         const got = json(c.route === 'batch' ? await EcontMatch.parseBatch(c.text, { lang: c.lang, loadOffices: lo, verify }) : await EcontMatch.parseSingle(c.text, { lang: c.lang, loadOffices: lo }));
-        return canon(noSure(got)) === canon(golden.get(c.name)) || c.name;
+        return canon(got) === canon(golden.get(c.name)) || c.name;
       });
       out.listSizes = [prod.length, demo.length];
       return out;
     }, [G('server-parse.json'), G('server-batch.json'), G('server-offices.json'), edgeCases(), G('server-edge.json')]);
     for (const k of ['parse', 'batch', 'search', 'edge']) {
       const r = res[k];
-      ok(`browser ${k} == old server (${r.pass}/${r.n})`, r.pass === r.n && r.n > 0, r.first);
+      ok(`browser ${k} == saved answers (${r.pass}/${r.n})`, r.pass === r.n && r.n > 0, r.first);
     }
     ok('demo and production lists kept apart', res.listSizes[0] === 35 && res.listSizes[1] === 12 && await p.evaluate(() => JSON.parse(localStorage.getItem('econt_offices_demo')).offices.length === 12), JSON.stringify(res.listSizes));
     ok('no page errors (golden)', p.errs.length === 0, p.errs.join(' | '));

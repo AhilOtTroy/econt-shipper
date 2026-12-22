@@ -136,11 +136,6 @@ const QUARTERS = new Set([
   'галата', 'траката', 'кючук', 'железник', 'картала', 'трошево',
 ]);
 
-const STOP_OFFICE = new Set([
-  'еконт', 'econt', 'офис', 'office', 'ул', 'бул', 'ж', 'к', 'жк', 'кв', 'град', 'гр', 'село', 'с',
-  'до', 'на', 'в', 'и', 'тел', 'телефон', 'апс', 'aps', 'гсм', 'gsm',
-]);
-
 // Words after which capitalised words are a place ("с. Кочово", "офис Еконт Приморско").
 const LOC_MARKER = new Set([
   'еконт', 'econt', 'офис', 'офиса', 'office', 'гр', 'град', 'с', 'село', 'общ', 'община', 'обл', 'област',
@@ -327,7 +322,7 @@ function isNameWord(tok) {
   if (bare(tok).length < 2) return false;
   if (/\d/.test(tok)) return false;
   if (tok === tok.toUpperCase()) return false;
-  // "WindowA", "iPhone": a capital inside a word is a nickname or product, not a name.
+  // "GreenBag", "iPhone": a capital inside a word is a nickname or product, not a name.
   if (/\p{Ll}\p{Lu}/u.test(tok)) return false;
   const b = bare(tok);
   return !STOP_NAME.has(b) && !isPlace(b);
@@ -810,7 +805,7 @@ function stripOrigin(s) {
   }).replace(/\s+/g, ' ').trim();
 }
 
-// Writing habits that hide a name: a note in brackets ("Георги Стефанов (WindowA)"),
+// Writing habits that hide a name: a note in brackets ("Иван Петров (GreenBag)"),
 // a name in capitals ("МАРИЯ ИВАНОВА") or in lowercase after a label ("Име: мария
 // иванова"). A bracket that holds an office, a street or a number keeps its words.
 const titleWord = (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
@@ -947,10 +942,31 @@ function parseMessage(text) {
   return out;
 }
 
-function tokenize(s) {
-  return (s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter((w) => w && !STOP_OFFICE.has(w) && (w.length >= 3 || /^\d{4}$/.test(w)));
+// The message as the office finder reads it: without the seller's own lines and town,
+// the phones, the money and the recipient's name. Line breaks and commas stay, since
+// it reads clause by clause (core/match.js).
+function officeSource(text, parsed) {
+  let s = dropSenderLines(String(text || ''));
+  const recs = splitBatch(prepNames(s));
+  if (recs.length >= 2 && recHasName(recs[1])) s = recs[0];
+  s = s.split('\n').map(stripOrigin).join('\n');   // (line by line: it joins what it reads into one line)
+  const name = String((parsed && parsed.recipientName) || '').trim();
+  if (name) {
+    // The name as written: next to the phone, on a line of its own or after a label. A
+    // full name also wherever it first stands ("Казвам се Мария Иванова, …").
+    const nm = name.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}-]/gu, '.?')).join('[\\s,.]+'), ph = '(?:' + PHONE_RE.source + ')', gap = '[^\\p{L}\\p{N}\\n]*';
+    const label = '(?:име(?:на)?|получател|клиент|name|тел(?:ефон)?|гсм|gsm|viber|вайбър)';
+    const tries = [nm + '[.]?' + gap + '(?:' + label + gap + ')*(?=' + ph + ')', '(' + ph + gap + ')' + nm + '(?![\\p{L}])', '(^|\\n)[^\\p{L}\\n]*(?:' + label + gap + ')?' + nm + '[^\\p{L}\\p{N}\\n]*(?=\\n|$)'];
+    if (/\s/.test(name)) tries.push(nm + '(?![\\p{L}])');
+    for (const t of tries) {
+      const out = s.replace(new RegExp(t, 'iu'), (m, keep) => (typeof keep === 'string' ? keep : '') + ' , ');
+      if (out !== s) { s = out; break; }
+    }
+  }
+  // (brackets last: a phone can have them, and what they hold may be the office)
+  return stripMoney(s).replace(new RegExp(PHONE_RE.source, 'g'), ' , ').replace(/[()]/g, ' , ');
 }
-function officeHaystack(o) { const a = o.address || {}, city = a.city || {}; return [o.name, o.nameEn, a.fullAddress, a.quarter, a.street, city.name, city.postCode].filter(Boolean).join(' '); }
+
 // Sorting hubs (ЛЛЦ — Локален Логистичен Център) and cargo points show as "active"
 // on Econt's map but cannot receive a normal parcel: createLabel rejects them with
 // "Невалиден обслужващ офис". getOffices already excludes them; this is a second
@@ -965,63 +981,10 @@ function isCustomerOffice(o) {
 const MONEY_AFTER_RE = lb('(?:\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+|\\d+)(?:[.,]\\d{1,2})?\\s*(?:' + CUR_SRC + ')' + NR, 'gi', NOT_AFTER_NUM);
 const MONEY_BEFORE_RE = lb('(?:€|евро|eur|лв\\.?|bgn)\\s*\\d+(?:[.,]\\d{1,2})?', 'gi', NL_OK_I);
 const MONEY_KW_RE = lb('(' + KW_SRC + ')\\s*[:\\-–=]?\\s*\\d+(?:[.,]\\d{1,2})?', 'gi', NL_OK_I);
+// ("Младост 4 120 лв" is quarter 4 and 120 лв: the quarter keeps its number)
 function stripMoney(s) {
-  return String(s || '').replace(MONEY_AFTER_RE, ' ').replace(MONEY_BEFORE_RE, ' ').replace(MONEY_KW_RE, '$1 ');
-}
-// An office's tokens, computed once per office object (the cached nomenclature is
-// replaced, never mutated, on refresh).
-const OFFICE_TOKENS = new WeakMap();
-// "Младост 4", "Люлин 5", "офис 12": a word and its number, as word -> number.
-function numPairs(s) {
-  const out = new Map(), re = /(\p{L}{3,})[ \t]*(?:№|no\.?)?[ \t]*(\d{1,3})(?!\d)/gu;
-  let m;
-  while ((m = re.exec(String(s || '').toLowerCase()))) out.set(m[1], m[2]);
-  return out;
-}
-const APS_RE = /еконтомат|автомат|(^|[^\p{L}])(апс|aps)([^\p{L}]|$)/iu;
-function officeTokens(o) {
-  let t = OFFICE_TOKENS.get(o);
-  if (!t) {
-    const hayArr = tokenize(officeHaystack(o)), city = (o && o.address && o.address.city) || {};
-    t = { hayArr, hayTokens: new Set(hayArr), cityTokens: new Set(tokenize(city.name)), pairs: numPairs(o && o.name), aps: !!(o && (o.aps || o.isAPS || APS_RE.test(o.name || ''))) };
-    if (o && typeof o === 'object') OFFICE_TOKENS.set(o, t);
-  }
-  return t;
-}
-function matchOffices(locationText, offices, limit) {
-  locationText = stripMoney(locationText);
-  const qTokens = tokenize(locationText);
-  const postcode = (locationText.match(/\b\d{4}\b/) || [])[0];
-  const qPairs = numPairs(locationText), wantAps = APS_RE.test(locationText);
-  const ranked = [];
-  for (const o of offices) {
-    if (!isCustomerOffice(o)) continue;
-    const { hayArr, hayTokens, cityTokens, pairs, aps } = officeTokens(o);
-    let score = 0;
-    // The right number wins ("Младост 4"), the wrong one loses ("Младост 1").
-    for (const [w, n] of qPairs) { if (pairs.has(w)) score += pairs.get(w) === n ? 10 : -8; }
-    let other = 0; // points from words other than "еконтомат"/"автомат"
-    for (const tt of qTokens) {
-      const exact = hayTokens.has(tt);
-      // A word form ("Чайката" / "Чайка") counts a little less than the word itself, and
-      // only a few letters apart: "Ботевград" is not "ул. Христо Ботев".
-      // (numbers match exactly: a waybill or amount is not a postcode's "prefix")
-      const near = !exact && tt.length >= 4 && !/^\d+$/.test(tt)
-        && hayArr.some((h) => h.length >= 4 && !/^\d+$/.test(h) && Math.abs(h.length - tt.length) <= 3 && (h.startsWith(tt) || tt.startsWith(h)));
-      if (!exact && !near) continue;
-      // The office's own town scores above a street named after a town ("ул. Ловеч").
-      const pts = /^\d{4}$/.test(tt) ? 4 : Math.min(tt.length, 8) + (near ? -2 : cityTokens.has(tt) ? 2 : 0);
-      score += pts;
-      if (!APS_RE.test(tt)) other += pts;
-    }
-    // Asked for an automat ("АПС Варна"): an automat in that town first, never one
-    // in another town ("Еконтомат Хасково" is not "Еконтомат София").
-    if (aps && wantAps && other > 0) score += 4;
-    if (postcode && (o.address?.city?.postCode === postcode)) score += 6;
-    if (score > 0) ranked.push({ code: o.code, name: o.name, address: o.address?.fullAddress || '', city: o.address?.city?.name || '', postCode: o.address?.city?.postCode || '', score });
-  }
-  ranked.sort((a, b) => b.score - a.score);
-  return ranked.slice(0, limit || 6);
+  const after = (m, at, all) => { const g = /^(\d{1,3})[ \u00a0\u202f]\d{3}/.exec(m); return g && !groupOk(all.slice(0, at)) ? g[1] + ' ' : ' '; };
+  return String(s || '').replace(MONEY_AFTER_RE, (m, ...rest) => after(m, rest[rest.length - 2], rest[rest.length - 1])).replace(MONEY_BEFORE_RE, ' ').replace(MONEY_KW_RE, '$1 ');
 }
 
 // ---------- batch input & noise filtering ----------
@@ -1343,7 +1306,7 @@ function phoneIndexOf(text) { const m = PHONE_RE.exec(String(text || '')); retur
 const isCommonFirstName = (w) => FIRST_NAMES.has(bare(String(w || '')));
 
 return {
-  parseMessage, matchOffices, normalizePhone, tokenize, detectCod, isCustomerOffice, stripNoise, splitBatch, countPhones, findWaybill, stripMoney, namedParcelCount, phoneIndexOf, isCommonFirstName,
+  parseMessage, officeSource, normalizePhone, detectCod, isCustomerOffice, stripNoise, splitBatch, countPhones, findWaybill, stripMoney, namedParcelCount, phoneIndexOf, isCommonFirstName,
   // For tests/lookbehind-free.js only: every pattern that used to carry a lookbehind,
   // as the parser uses it (a factory where the parser builds a fresh one per call).
   _patterns: {

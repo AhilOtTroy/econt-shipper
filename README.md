@@ -65,7 +65,8 @@ must be installed globally (`NODE_PATH=$(npm root -g)`).
 
 | Test | What it checks |
 |------|----------------|
-| `tests/parser-golden.js` | 335 messages: parser, office matching and the old server's `/api/parse`, `/api/parse-batch` answers (captured from 724526c); tracking replies read as `/api/track` used to answer |
+| `tests/parser-golden.js` | 335 messages, read exactly as the saved answers in `tests/golden` (after a change that is meant to change answers: `node tests/capture-golden.js`, then read the git diff); tracking replies |
+| `tests/offices.js` | 860+ orders in the seller's own format against a real-sized Sofia list, and 70+ hard messages: the right office or a question, never a wrong one |
 | `tests/lookbehind-free.js` | the browser code runs on old Safari (no regex lookbehind, no newer syntax), and every rewritten pattern matches exactly like its old lookbehind form |
 | `tests/e2e/api.js` | every relay route and Econt fault, static headers |
 | `tests/e2e/moved.js` | the golden answers again inside the browser, office cache, limits, Settings, a browser without lookbehind, a page put to sleep mid-read, a tab from before the update |
