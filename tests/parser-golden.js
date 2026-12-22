@@ -73,13 +73,15 @@ async function groupAsync(name, items, fn) {
 
   // 2. The old /api/parse, now parseSingle in the browser.
   const load = (list) => async () => list;
+  // `sure` (preselect the office or not) is new since the old server; compared in tests/e2e.
+  const noSure = (r) => { if (r && typeof r === 'object') delete r.sure; return r; };
   await groupAsync('parseSingle == old /api/parse', G('server-parse.json'), async (g) => {
-    const got = json(await M.parseSingle(g.text, { lang: g.lang, loadOffices: load(PROD) }));
+    const got = noSure(json(await M.parseSingle(g.text, { lang: g.lang, loadOffices: load(PROD) })));
     const d = diff(g.response, got);
     return d && g.text.slice(0, 60) + ' -> ' + d;
   });
   // Same answers when the office list was read back from localStorage (JSON).
-  await groupAsync('parseSingle == old /api/parse (list from JSON)', G('server-parse.json').filter((g, i) => i % 4 === 0), async (g) => diff(g.response, json(await M.parseSingle(g.text, { lang: g.lang, loadOffices: load(PROD_JSON) }))));
+  await groupAsync('parseSingle == old /api/parse (list from JSON)', G('server-parse.json').filter((g, i) => i % 4 === 0), async (g) => diff(g.response, noSure(json(await M.parseSingle(g.text, { lang: g.lang, loadOffices: load(PROD_JSON) })))));
 
   // 3. The old /api/parse-batch, now parseBatch in the browser.
   await groupAsync('parseBatch == old /api/parse-batch', G('server-batch.json'), async (g) => {
@@ -111,7 +113,7 @@ async function groupAsync(name, items, fn) {
     const got = json(c.route === 'batch'
       ? await M.parseBatch(c.text, { lang: c.lang, loadOffices, verify })
       : await M.parseSingle(c.text, { lang: c.lang, loadOffices }));
-    const d = diff(golden.get(c.name), got);
+    const d = diff(golden.get(c.name), noSure(got));
     return d && c.name + ' -> ' + d;
   });
 

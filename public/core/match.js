@@ -71,7 +71,7 @@ function message(lang, key, params) {
 function trimOffice(o) {
   const a = (o && o.address) || {}, c = a.city || {};
   return {
-    code: o && o.code, name: o && o.name, nameEn: o && o.nameEn,
+    code: o && o.code, name: o && o.name, nameEn: o && o.nameEn, aps: !!(o && o.isAPS),
     address: { fullAddress: a.fullAddress, quarter: a.quarter, street: a.street, city: { name: c.name, postCode: c.postCode } },
   };
 }
@@ -251,7 +251,7 @@ async function parseSingle(rawText, opts) {
   const parcels = namedParcelCount(text);
   if (parcels >= 2) return { ok: false, code: 'multi_parcel', count: parcels, error: message(lang, 'multi_parcel', { n: parcels }) };
   const parsed = parseMessage(text);
-  let candidates = [];
+  let candidates = [], sure = false;
   if (parsed.deliveryType === 'office') {
     try {
       const offices = await opts.loadOffices();
@@ -259,12 +259,15 @@ async function parseSingle(rawText, opts) {
       // The location phrase matched nothing (e.g. chatter before the name): try the
       // text after the phone, with the same guards as a batch row.
       if (!candidates.length && offices.length) candidates = afterPhoneOfficeGuess(text, parsed, offices);
+      // Sure only when the batch would ship it unseen: no tie, not the town alone in a
+      // town with several offices, not a product or chatter word.
+      sure = !!candidates.length && confidentMatch(parsed.locationText || text, candidates, offices, text);
     } catch (e) {
       if (e && e.transient) return { ok: false, error: errText(e), transient: true, stale: !!e.stale };
       return { ok: true, parsed, candidates: [], officesError: errText(e) };
     }
   }
-  return { ok: true, parsed, candidates };
+  return { ok: true, parsed, candidates, sure };
 }
 
 // Several parcels in one paste (the old /api/parse-batch). Splits per phone number,

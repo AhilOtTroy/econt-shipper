@@ -127,6 +127,11 @@ async function getShipmentStatusesRaw(creds, shipmentNumbers, opts) {
 // The client's own profile(s). Carries `cdPayOptions[]` — the COD payout
 // agreements (споразумения) registered on the account. A bank agreement holds
 // the IBAN/BIC; a label references one by its `num`, never by raw IBAN.
+// Cancel waybills. Econt answers per number: { results: [{ shipmentNum, error }] },
+// error null when that waybill was deleted. Only works before Econt accepts the parcel.
+function deleteLabels(creds, numbers, opts) {
+  return callEcont(creds, '/Shipments/LabelService.deleteLabels.json', { shipmentNumbers: numbers.map(String) }, opts);
+}
 function getClientProfiles(creds, opts) {
   return callEcont(creds, '/Profile/ProfileService.getClientProfiles.json', {}, Object.assign({}, opts, { timeoutMs: (opts && opts.timeoutMs) || 20000 }));
 }
@@ -226,4 +231,4 @@ function buildLabel(sender, defaults, o) {
   return label;
 }
 
-module.exports = { callEcont, getOffices, getOfficesRaw, createLabel, getShipmentStatuses, getShipmentStatusesRaw, getClientProfiles, buildLabel, baseUrl, basicAuth, DEFAULT_BASES };
+module.exports = { callEcont, getOffices, getOfficesRaw, createLabel, deleteLabels, getShipmentStatuses, getShipmentStatusesRaw, getClientProfiles, buildLabel, baseUrl, basicAuth, DEFAULT_BASES };

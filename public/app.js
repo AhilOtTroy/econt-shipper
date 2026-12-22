@@ -109,10 +109,10 @@ const I18N = {
     dd_site: 'econt.com', dd_site_sub: 'Официалният сайт на Еконт', dd_profile: 'e-Econt профил', dd_profile_sub: 'Пратките в твоя профил',
     reply_copy: 'Натисни, за да копираш', track_link: 'Проследи',
     reply_template: 'Готово! Пратката е подадена.\nТоварителница: {num}\nПроследяване: {url}',
-    match_high: 'сигурно съвпадение', match_mid: 'вероятно съвпадение', match_lo: 'провери офиса',
+    match_pick: 'Няколко офиса пасват. Избери верния.', pick_office: 'Избери офис', match_high: 'сигурно съвпадение', match_mid: 'вероятно съвпадение', match_lo: 'провери офиса',
     // parcels
     parcels_h: 'Твоите пратки', parcels_refresh: 'Обнови статуса',
-    clear_all: 'Изчисти всички', clear_confirm: 'Да премахна ли всички пратки от списъка? В Еконт те остават.', del_confirm: 'Да премахна ли пратката от списъка? В Еконт тя остава.', clear_yes: 'Да, премахни всички', del_yes: 'Да, премахни', forget_yes: 'Да, изтрий', no: 'Не', removed: 'Премахната от списъка', del_link: 'Премахни от списъка',
+    clear_all: 'Изчисти всички', clear_confirm: 'Да премахна ли всички пратки от списъка? В Еконт те остават.', del_confirm: 'Да премахна ли пратката от списъка? В Еконт тя остава.', clear_yes: 'Да, премахни всички', del_yes: 'Да, премахни', forget_yes: 'Да, изтрий', no: 'Не', removed: 'Премахната от списъка', del_link: 'Премахни от списъка', cancel_link: 'Анулирай товарителницата', cancel_confirm: 'Да анулирам ли товарителницата в Еконт? Става само преди пратката да е предадена.', cancel_yes: 'Да, анулирай', cancelled: 'Товарителницата е анулирана в Еконт',
     exp_delivery: 'Очаквана доставка', collected: 'Събрани {amt}',
     track_events: 'Проследяване', reprint: 'Етикет PDF', need_desc: 'Попълни съдържание. Еконт го изисква за колети.',
     loading: 'Зареждане…', no_status: 'Няма статус', other_env: 'От друг Еконт профил', kg: 'кг',
@@ -270,10 +270,10 @@ const I18N = {
     dd_site: 'econt.com', dd_site_sub: 'The official Econt website', dd_profile: 'e-Econt account', dd_profile_sub: 'The parcels in your account',
     reply_copy: 'Click or tap to copy', track_link: 'Track',
     reply_template: 'Done! Your parcel is on its way.\nTracking number: {num}\nTrack it: {url}',
-    match_high: 'strong match', match_mid: 'likely match', match_lo: 'check the office',
+    match_pick: 'Several offices fit. Pick the right one.', pick_office: 'Pick an office', match_high: 'strong match', match_mid: 'likely match', match_lo: 'check the office',
     // parcels
     parcels_h: 'Your parcels', parcels_refresh: 'Refresh status',
-    clear_all: 'Clear all', clear_confirm: 'Remove all parcels from this list? They stay in Econt.', del_confirm: 'Remove this parcel from the list? It stays in Econt.', clear_yes: 'Yes, remove all', del_yes: 'Yes, remove', forget_yes: 'Yes, delete', no: 'No', removed: 'Removed from the list', del_link: 'Remove from list',
+    clear_all: 'Clear all', clear_confirm: 'Remove all parcels from this list? They stay in Econt.', del_confirm: 'Remove this parcel from the list? It stays in Econt.', clear_yes: 'Yes, remove all', del_yes: 'Yes, remove', forget_yes: 'Yes, delete', no: 'No', removed: 'Removed from the list', del_link: 'Remove from list', cancel_link: 'Cancel the waybill', cancel_confirm: 'Cancel this waybill in Econt? Only possible before the parcel is handed over.', cancel_yes: 'Yes, cancel it', cancelled: 'The waybill is cancelled in Econt',
     exp_delivery: 'Expected delivery', collected: 'Collected {amt}',
     track_events: 'Tracking', reprint: 'Label PDF', need_desc: 'Fill in the contents. Econt needs it for parcels.',
     loading: 'Loading…', no_status: 'No status', other_env: 'From another Econt account', kg: 'kg',
@@ -1174,6 +1174,8 @@ async function fetchOfficeStatus() {
 
 // ---------- parse / preview / create ----------
 let CANDIDATES = [];
+// The office match is sure enough to preselect (see EcontMatch.confidentMatch).
+let OFFICE_SURE = false;
 let deliverMode = 'office';   // 'office' | 'address' (door)
 let PARSED_ADDR = null;       // last address parsed from a message, for the toggle
 // Switch between office and address (door) delivery, showing the matching fields.
@@ -1286,10 +1288,16 @@ async function doParse(ev, opts) {
     PARSED_CUR = !!(p.cod && p.cod.amount && p.cod.currency);
     $('pName').value = p.recipientName || ''; $('pPhone').value = p.phone || '';
     CANDIDATES = r.candidates || [];
+    OFFICE_SURE = !!r.sure;
     const sel = $('pOffice'); sel.innerHTML = '';
     if (r.officesError) sel.innerHTML = `<option value="">${esc(t('office_err', { err: r.officesError }))}</option>`;
     else if (!CANDIDATES.length) sel.innerHTML = `<option value="">${esc(t('no_match', { q: p.locationText }))}</option>`;
-    else for (const c of CANDIDATES) sel.appendChild(officeOption(c));
+    else {
+      // Not sure: nothing is preselected, so a guess never ships unseen.
+      if (!OFFICE_SURE) sel.innerHTML = `<option value="">${esc(t('pick_office'))}</option>`;
+      for (const c of CANDIDATES) sel.appendChild(officeOption(c));
+      sel.value = OFFICE_SURE ? String(CANDIDATES[0].code) : '';
+    }
     renderOfficeHint();
     const d = CONFIG.defaults;
     $('pWeight').value = d.weight ?? 1; $('pDesc').value = d.shipmentDescription || '';
@@ -1457,10 +1465,11 @@ let _sumRaf = 0;
 function scheduleSummary() { if (!_sumRaf) _sumRaf = requestAnimationFrame(() => { _sumRaf = 0; updateSummary(); }); }
 // Confidence that the auto-picked office is right, from the match score.
 function officeMatchHint() {
+  if (CANDIDATES.length && !$('pOffice').value && !OFFICE_SURE) return `<span class="match match-lo">${t('match_pick', { n: CANDIDATES.length })}</span>`;
   if (!CANDIDATES.length || !$('pOffice').value) return '';
   const top = CANDIDATES[0].score || 0;
   const onTop = $('pOffice').value === String(CANDIDATES[0].code);
-  if (onTop && top >= 12) return `<span class="match match-hi">${t('match_high')}</span>`;
+  if (onTop && OFFICE_SURE && top >= 12) return `<span class="match match-hi">${t('match_high')}</span>`;
   if (top >= 6) return `<span class="match match-mid">${t('match_mid')}</span>`;
   return `<span class="match match-lo">${t('match_lo')}</span>`;
 }
@@ -2624,7 +2633,13 @@ function parcelCardHTML(p) {
       <div class="parcel-more">
         <a class="lnk" href="${esc(econtTrackUrl(p.number))}" target="_blank" rel="noopener noreferrer">${esc(t('track_link'))}</a>
         <a class="lnk" data-pdf ${p.pdfURL ? `href="${esc(p.pdfURL)}"` : 'hidden'} target="_blank" rel="noopener noreferrer">${esc(t('reprint'))}</a>
+        ${other ? '' : `<button class="lnk lnk-danger" type="button" data-cancel>${esc(t('cancel_link'))}</button>`}
         <button class="lnk lnk-danger" type="button" data-del>${esc(t('del_link'))}</button>
+      </div>
+      <div class="confirmrow hide" data-cconfirm role="alertdialog">
+        <span data-cmsg>${esc(t('cancel_confirm'))}</span>
+        <button class="lnk lnk-danger" type="button" data-cyes>${esc(t('cancel_yes'))}</button>
+        <button class="btn-sm" type="button" data-no>${esc(t('no'))}</button>
       </div>
       <div class="confirmrow hide" data-confirm role="alertdialog">
         <span>${esc(t('del_confirm'))}</span>
@@ -2711,6 +2726,8 @@ $('parcelList').addEventListener('click', (e) => {
   else if (b.hasAttribute('data-reply')) sendReply(num, b, loadParcels().find((x) => x.number === num));
   else if (b.hasAttribute('data-del')) card.querySelector('[data-confirm]').classList.toggle('hide');
   else if (b.hasAttribute('data-yes')) removeParcel(num);
+  else if (b.hasAttribute('data-cancel')) { const c = card.querySelector('[data-cconfirm]'); c.querySelector('[data-cmsg]').textContent = t('cancel_confirm'); c.classList.toggle('hide'); }
+  else if (b.hasAttribute('data-cyes')) cancelWaybill(num, b);
   else if (b.hasAttribute('data-no')) b.closest('[data-confirm]').classList.add('hide');
   else if (b.hasAttribute('data-toggle')) {
     const open = !card.querySelector('[data-x]').classList.toggle('hide');
@@ -2776,11 +2793,22 @@ async function refreshParcels(onlyNums) {
     renderUpdated(list);
   } finally { if (!onlyNums) btnBusy(btn, false); }
 }
+// Cancel the waybill in Econt; only Econt's "deleted" takes it off the list.
+async function cancelWaybill(num, b) {
+  if (b.hasAttribute('aria-busy')) return;
+  btnBusy(b, true);
+  try {
+    const r = await api('/api/delete', { creds: creds(), number: num });
+    if (r && r.ok) { removeParcel(num, t('cancelled')); return; }
+    const box = b.closest('[data-cconfirm]');
+    if (box) box.querySelector('[data-cmsg]').textContent = (r && r.error) || t('parse_failed');
+  } finally { btnBusy(b, false); }
+}
 // Remove in place: the card folds away, focus moves to the next card.
-function removeParcel(num) {
+function removeParcel(num, msg) {
   saveParcels(loadParcels().filter((x) => x.number !== num));
   delete TICK[num];
-  toast(t('removed'));
+  toast(msg || t('removed'));
   renderToday();
   const left = loadParcels().length;
   const card = $q(`.parcel[data-num="${num}"]`);

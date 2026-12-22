@@ -327,6 +327,8 @@ function isNameWord(tok) {
   if (bare(tok).length < 2) return false;
   if (/\d/.test(tok)) return false;
   if (tok === tok.toUpperCase()) return false;
+  // "WindowA", "iPhone": a capital inside a word is a nickname or product, not a name.
+  if (/\p{Ll}\p{Lu}/u.test(tok)) return false;
   const b = bare(tok);
   return !STOP_NAME.has(b) && !isPlace(b);
 }
@@ -412,6 +414,8 @@ function trailingName(tokens, brk) {
   }
   const words = [];
   const end = i;
+  // "Мария И. 0888…": a one-letter surname after a first name.
+  if (i >= 1 && /^[А-ЯЁA-Z]\.?$/.test(tokens[i]) && isNameWord(tokens[i - 1]) && brk[i] !== 2) { words.unshift(tokens[i]); i--; }
   for (; i >= 0 && words.length < 3; i--) {
     if (!isNameWord(tokens[i])) break;
     // A name never spans two lines ("Еконт Шумен Еверест\nМария Иванова 0899…"), nor a
@@ -806,9 +810,20 @@ function stripOrigin(s) {
   }).replace(/\s+/g, ' ').trim();
 }
 
+// Writing habits that hide a name: a note in brackets ("Георги Стефанов (WindowA)"),
+// a name in capitals ("МАРИЯ ИВАНОВА") or in lowercase after a label ("Име: мария
+// иванова"). A bracket that holds an office, a street or a number keeps its words.
+const titleWord = (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+function prepNames(text) {
+  return text
+    .replace(/\(([^()\n]{1,40})\)/g, (m, c) => (/\d/.test(c) ? m : /еконт|econt|офис|апс|aps|автомат|ул\.|кв\.|ж\.?\s?к|бул/i.test(c) ? ' ' + c + ' ' : ' '))
+    .replace(/^([ \t]*(?:име(?:на)?|получател|клиент|name)[ \t]*[:\-–][ \t]*)([^\n]+)$/gim, (m, lbl, v) => lbl + v.replace(/\p{L}+/gu, (w) => (w === w.toLowerCase() ? titleWord(w) : w)))
+    .replace(/(^|[^\p{L}])([А-ЯЁ]{2,}(?:[ \t]+[А-ЯЁ]{2,}){1,3})(?![\p{L}])/gu, (m, pre, run) => pre + run.replace(/\p{L}+/gu, titleWord));
+}
+
 function parseMessage(text) {
   // (the seller's own "Подател: … 0888…" line is never the recipient)
-  text = dropSenderLines(String(text || ''));
+  text = prepNames(dropSenderLines(String(text || '')));
   // Several parcels pasted at once must never be mixed into one waybill: when the
   // splitter finds 2+ parcels, this (single-parcel) parse reads the first only.
   const recs = splitBatch(text);
@@ -956,11 +971,19 @@ function stripMoney(s) {
 // An office's tokens, computed once per office object (the cached nomenclature is
 // replaced, never mutated, on refresh).
 const OFFICE_TOKENS = new WeakMap();
+// "Младост 4", "Люлин 5", "офис 12": a word and its number, as word -> number.
+function numPairs(s) {
+  const out = new Map(), re = /(\p{L}{3,})[ \t]*(?:№|no\.?)?[ \t]*(\d{1,3})(?!\d)/gu;
+  let m;
+  while ((m = re.exec(String(s || '').toLowerCase()))) out.set(m[1], m[2]);
+  return out;
+}
+const APS_RE = /еконтомат|автомат|(^|[^\p{L}])(апс|aps)([^\p{L}]|$)/iu;
 function officeTokens(o) {
   let t = OFFICE_TOKENS.get(o);
   if (!t) {
     const hayArr = tokenize(officeHaystack(o)), city = (o && o.address && o.address.city) || {};
-    t = { hayArr, hayTokens: new Set(hayArr), cityTokens: new Set(tokenize(city.name)) };
+    t = { hayArr, hayTokens: new Set(hayArr), cityTokens: new Set(tokenize(city.name)), pairs: numPairs(o && o.name), aps: !!(o && (o.aps || o.isAPS || APS_RE.test(o.name || ''))) };
     if (o && typeof o === 'object') OFFICE_TOKENS.set(o, t);
   }
   return t;
@@ -969,11 +992,15 @@ function matchOffices(locationText, offices, limit) {
   locationText = stripMoney(locationText);
   const qTokens = tokenize(locationText);
   const postcode = (locationText.match(/\b\d{4}\b/) || [])[0];
+  const qPairs = numPairs(locationText), wantAps = APS_RE.test(locationText);
   const ranked = [];
   for (const o of offices) {
     if (!isCustomerOffice(o)) continue;
-    const { hayArr, hayTokens, cityTokens } = officeTokens(o);
+    const { hayArr, hayTokens, cityTokens, pairs, aps } = officeTokens(o);
     let score = 0;
+    // The right number wins ("Младост 4"), the wrong one loses ("Младост 1").
+    for (const [w, n] of qPairs) { if (pairs.has(w)) score += pairs.get(w) === n ? 10 : -8; }
+    let other = 0; // points from words other than "еконтомат"/"автомат"
     for (const tt of qTokens) {
       const exact = hayTokens.has(tt);
       // A word form ("Чайката" / "Чайка") counts a little less than the word itself, and
@@ -983,8 +1010,13 @@ function matchOffices(locationText, offices, limit) {
         && hayArr.some((h) => h.length >= 4 && !/^\d+$/.test(h) && Math.abs(h.length - tt.length) <= 3 && (h.startsWith(tt) || tt.startsWith(h)));
       if (!exact && !near) continue;
       // The office's own town scores above a street named after a town ("ул. Ловеч").
-      score += /^\d{4}$/.test(tt) ? 4 : Math.min(tt.length, 8) + (near ? -2 : cityTokens.has(tt) ? 2 : 0);
+      const pts = /^\d{4}$/.test(tt) ? 4 : Math.min(tt.length, 8) + (near ? -2 : cityTokens.has(tt) ? 2 : 0);
+      score += pts;
+      if (!APS_RE.test(tt)) other += pts;
     }
+    // Asked for an automat ("АПС Варна"): an automat in that town first, never one
+    // in another town ("Еконтомат Хасково" is not "Еконтомат София").
+    if (aps && wantAps && other > 0) score += 4;
     if (postcode && (o.address?.city?.postCode === postcode)) score += 6;
     if (score > 0) ranked.push({ code: o.code, name: o.name, address: o.address?.fullAddress || '', city: o.address?.city?.name || '', postCode: o.address?.city?.postCode || '', score });
   }

@@ -21,7 +21,7 @@ const { edgeCases } = require('../golden/edge-cases');
 
 const { ok, finish } = suite('moved');
 const G = (f) => require(path.join(__dirname, '..', 'golden', f));
-const TRIMMED_KEYS = 'address,code,name,nameEn|city,fullAddress,quarter,street|name,postCode';
+const TRIMMED_KEYS = 'address,aps,code,name,nameEn|city,fullAddress,quarter,street|name,postCode';
 
 // /api/* requests the page makes while fn runs.
 async function apiCalls(p, fn) {
@@ -45,7 +45,7 @@ async function apiCalls(p, fn) {
       const o = s.offices[0];
       return { n: s.offices.length, at: s.at, keys: [Object.keys(o).sort(), Object.keys(o.address).filter((k) => k !== 'city').concat('city').sort(), Object.keys(o.address.city).sort()].map((a) => a.join(',')).join('|') };
     });
-    ok('office list kept in localStorage, trimmed to the 8 fields', kept.n === 35 && kept.keys === TRIMMED_KEYS && Date.now() - kept.at < 60000, JSON.stringify(kept));
+    ok('office list kept in localStorage, trimmed to the 9 fields', kept.n === 35 && kept.keys === TRIMMED_KEYS && Date.now() - kept.at < 60000, JSON.stringify(kept));
     const st = await mock.state();
     ok('relay asked Econt for the list once, uncompressed', st.offices.production === 1 && st.officesAcceptEncoding === 'identity', JSON.stringify({ n: st.offices, ae: st.officesAcceptEncoding }));
 
@@ -53,6 +53,8 @@ async function apiCalls(p, fn) {
       // Key-order-proof comparison of two JSON values.
       const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((a, kk) => { a[kk] = x[kk]; return a; }, {}) : x));
       const json = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v));
+      // `sure` (preselect the office or not) is new since the old server.
+      const noSure = (r) => { if (r && typeof r === 'object') delete r.sure; return r; };
       const prod = await loadOffices(creds());
       const demo = await loadOffices({ mode: 'demo', username: 'u', password: 'pw' });
       const out = {};
@@ -61,7 +63,7 @@ async function apiCalls(p, fn) {
         for (const it of items) { const r = await fn(it); if (r === true) pass++; else if (!first) first = r; }
         out[name] = { pass, n: items.length, first };
       };
-      await run('parse', gp, async (g) => canon(json(await EcontMatch.parseSingle(g.text, { lang: g.lang, loadOffices: async () => prod }))) === canon(g.response) || g.text.slice(0, 70));
+      await run('parse', gp, async (g) => canon(noSure(json(await EcontMatch.parseSingle(g.text, { lang: g.lang, loadOffices: async () => prod })))) === canon(g.response) || g.text.slice(0, 70));
       await run('batch', gb, async (g) => canon(json(await EcontMatch.parseBatch(g.text, { lang: g.lang, loadOffices: async () => prod, verify: async () => true }))) === canon(g.response) || g.text.slice(0, 70));
       await run('search', go, async (g) => canon(json({ ok: true, candidates: EcontMatch.searchOffices(g.q, prod) })) === canon(g.response) || g.q);
       const golden = new Map(ge.map((e) => [e.name, e.response]));
@@ -74,7 +76,7 @@ async function apiCalls(p, fn) {
         };
         const verify = async () => (c.creds === 'bad' ? false : c.creds === 'missing' ? null : true);
         const got = json(c.route === 'batch' ? await EcontMatch.parseBatch(c.text, { lang: c.lang, loadOffices: lo, verify }) : await EcontMatch.parseSingle(c.text, { lang: c.lang, loadOffices: lo }));
-        return canon(got) === canon(golden.get(c.name)) || c.name;
+        return canon(noSure(got)) === canon(golden.get(c.name)) || c.name;
       });
       out.listSizes = [prod.length, demo.length];
       return out;

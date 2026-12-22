@@ -323,6 +323,21 @@ async function handleEcont(req, res, mode, service) {
       return { status: 200, obj: { offices: officeList(mode) }, gzip: /\bgzip\b/.test(req.headers['accept-encoding'] || '') };
     });
   }
+  // Cancel: a waybill made here and not yet "accepted" is deleted; any other number
+  // gets Econt's per-number error, as for a parcel already handed over.
+  if (service === 'Shipments/LabelService.deleteLabels.json') {
+    return withFault(req, res, 'delete', async () => {
+      if (!authOk) { authFailure(res); return null; }
+      STATE.deletes = (STATE.deletes || 0) + 1;
+      const results = (body.shipmentNumbers || []).map((num) => {
+        const i = STATE.createdLabels.findIndex((l) => String(l.number) === String(num) && !l.deleted);
+        if (i < 0) return { shipmentNum: String(num), error: { type: 'ExInvalidParam', message: 'Пратката не може да бъде изтрита, тъй като вече е приета от Еконт.', fields: [], innerErrors: [] } };
+        STATE.createdLabels[i].deleted = true;
+        return { shipmentNum: String(num), error: null };
+      });
+      return { status: 200, obj: { results } };
+    });
+  }
   if (service === 'Shipments/LabelService.createLabel.json') {
     const op = body.mode === 'create' ? 'create' : 'calculate';
     return withFault(req, res, op, async () => {

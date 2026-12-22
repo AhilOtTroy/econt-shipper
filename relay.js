@@ -20,6 +20,8 @@ const BODY_LIMIT = 1e6; // bytes of a request body
 // Friendly (user-facing) messages, in the UI's language (the client sends body.lang).
 const FRIENDLY = {
   missing_creds: { bg: 'Липсват данни за вход в Еконт.', en: 'Missing Econt credentials.' },
+  missing_number: { bg: 'Липсва номер на товарителница.', en: 'No waybill number.' },
+  not_deleted: { bg: 'Еконт не анулира товарителницата. Ако пратката вече е предадена, анулирай я от Еконт.', en: 'Econt did not cancel the waybill. If the parcel was already handed over, cancel it with Econt.' },
   sender_missing: { bg: 'Липсват име и телефон на подателя. Довърши настройката.', en: 'Sender name or phone is missing. Finish setup.' },
   bad_login: { bg: 'Грешен потребител или парола за Еконт. Използвайте същите данни, с които влизате в e-econt.com (главните и малките букви имат значение).', en: 'Wrong Econt username or password. Use the same details you sign in to e-econt.com with (case-sensitive).' },
   econt_down: { bg: 'Няма връзка с Еконт в момента. Опитайте пак след малко.', en: 'Cannot reach Econt right now. Try again in a moment.' },
@@ -231,6 +233,23 @@ const ROUTES = {
     } catch (e) { return failed(e); }
   },
 
+  // Cancel one waybill in Econt. { ok: true } only when Econt says it was deleted;
+  // otherwise Econt's own words (usually: the parcel is already with Econt).
+  '/api/delete': async (body, opts) => {
+    try {
+      const creds = getCreds(body);
+      const num = String(body.number || '').replace(/\D/g, '');
+      if (!num) return json(200, { ok: false, error: fr(body, 'missing_number') });
+      const resp = await econt.deleteLabels(creds, [num], opts);
+      const row = ((resp && resp.results) || []).find((r) => String(r.shipmentNum) === num) || ((resp && resp.results) || [])[0];
+      if (row && !row.error) return json(200, { ok: true, number: num });
+      const msgs = row && row.error ? flattenEcontError(row.error, []) : [];
+      return json(200, { ok: false, code: 'not_deleted', error: msgs.length ? [...new Set(msgs)].join('; ') : fr(body, 'not_deleted') });
+    } catch (e) {
+      if (e.friendly) return json(200, { ok: false, error: e.message });
+      return json(200, errorPayload(e));
+    }
+  },
   '/api/preview': (body, opts) => labelRoute(body, opts, 'calculate'),
   '/api/create': (body, opts) => labelRoute(body, opts, 'create'),
 };

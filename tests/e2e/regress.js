@@ -187,6 +187,33 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     ok('M product for documents is a parcel', await p.evaluate(() => [docHint('Искам калъф за документи'), docHint('не са документи, а дрехи'), docHint('документ за гаранция')].every((x) => x === false)));
     ok('M batch rows carry their own type', await p.evaluate(() => { BATCH = [{ name: 'А', phone: '0888000000', cod: '', cur: 'EUR', type: 'document', officeCode: '1', ed: null }]; const o = batchOverrides(BATCH[0]); BATCH = []; return o.shipmentType === 'document' && o.description === 'Документи'; }));
     ok('M no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
+  // N. Offices and names: an unsure office is not preselected; brackets and capitals
+  // do not hide the name; a waybill can be cancelled in Econt from the Parcels tab.
+  { const p = await fresh(b, { cod: false });
+    await parse(p, 'Мария Петрова 0888100041 Еконт София'); await p.waitForSelector('#preview:not(.hide)'); await p.waitForTimeout(600);
+    ok('N unsure office not preselected', await p.evaluate(() => $('pOffice').value === '' && $('pOffice').options.length > 2), await p.evaluate(() => $('officeHint').textContent));
+    await p.click('#createBtn'); await p.waitForTimeout(400);
+    ok('N no create without an office', (await state()).createdLabels.filter((l) => l.phone === '0888100041').length === 0);
+    await parse(p, 'Георги Стефанов (WindowA), 0886697341, Еконт Варна Чайка, НП 100 лв, преглед'); await p.waitForTimeout(800);
+    ok('N bracket note not in the name', await p.evaluate(() => $('pName').value === 'Георги Стефанов'), await p.evaluate(() => $('pName').value));
+    ok('N sure office preselected', await p.evaluate(() => $('pOffice').value !== ''));
+    await parse(p, 'МАРИЯ ИВАНОВА 0888100042 Еконт Варна Чайка'); await p.waitForTimeout(800);
+    ok('N capitals name read', await p.evaluate(() => $('pName').value === 'Мария Иванова'), await p.evaluate(() => $('pName').value));
+    await p.click('#createBtn'); await p.waitForSelector('#result:not(.hide)', { timeout: 15000 });
+    const num = (await state()).createdLabels.slice(-1)[0].number;
+    await p.evaluate(() => addParcel({ number: '1999999999991', createdAt: Date.now(), mode: CONFIG.mode }));
+    await p.evaluate(() => switchTab('parcels')); await p.waitForTimeout(800);
+    await p.click(`.parcel[data-num="${num}"] [data-toggle]`);
+    await p.click(`.parcel[data-num="${num}"] [data-cancel]`);
+    await p.click(`.parcel[data-num="${num}"] [data-cyes]`); await p.waitForTimeout(1200);
+    ok('N cancelled in Econt', (await state()).createdLabels.find((l) => String(l.number) === String(num)).deleted === true);
+    ok('N cancelled parcel off the list', await p.evaluate((n) => !loadParcels().some((x) => x.number === n), String(num)));
+    await p.click('.parcel[data-num="1999999999991"] [data-toggle]');
+    await p.click('.parcel[data-num="1999999999991"] [data-cancel]');
+    await p.click('.parcel[data-num="1999999999991"] [data-cyes]'); await p.waitForTimeout(1200);
+    ok('N refused cancel keeps the parcel', await p.evaluate(() => loadParcels().some((x) => x.number === '1999999999991')));
+    ok('N refused cancel shows Econt words', /приета/.test(await p.textContent('.parcel[data-num="1999999999991"] [data-cmsg]')));
+    ok('N no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
   await b.close();
   finish();
 })().catch((e) => finish(e));
