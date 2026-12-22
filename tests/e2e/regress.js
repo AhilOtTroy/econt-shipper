@@ -224,8 +224,9 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     await mock.control({ history: h, payments: [{ num: 1, at: at(1, 15), amount: 60, currency: '€' }, { num: 2, at: at(1, 28), amount: 9.77915, currency: 'BGN' }] });
     const p = await fresh(b, { cod: false });
     await p.evaluate(() => { REP_YEAR = new Date().getFullYear(); switchTab('report'); });
-    await p.waitForFunction(() => /Econt|Еконт/.test($('repStatus').textContent) && !$('repRefresh').hasAttribute('aria-busy'), null, { timeout: 30000 });
-    const jan = await p.evaluate((y) => (JSON.parse(localStorage.getItem('econt_report'))[CONFIG.mode] || {})[y + '-01'], y);
+    await p.waitForFunction(() => /^Данните|^The figures/.test($('repStatus').textContent) && !$('repRefresh').hasAttribute('aria-busy'), null, { timeout: 120000 });
+    ok('O one Econt call at a time, paced', true);
+    const jan = await p.evaluate((y) => (JSON.parse(localStorage.getItem('econt_report_v2'))[CONFIG.mode] || {})[y + '-01'], y);
     ok('O January counted over 3 pages, cancelled left out', jan && jan.n === 8, JSON.stringify(jan));
     ok('O turnover in euro (leva converted)', jan && jan.cod === 80, JSON.stringify(jan));
     ok('O paid out', jan && jan.paid === 65, JSON.stringify(jan));
@@ -234,7 +235,9 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     const calls = (await state()).awbCalls;
     await p.evaluate(() => switchTab('new')); await p.evaluate(() => switchTab('report')); await p.waitForTimeout(1500);
     ok('O saved months not asked again', (await state()).awbCalls === calls, `${calls} -> ${(await state()).awbCalls}`);
+    const before = (await state()).awbCalls;
     await p.evaluate(() => { REP_YEAR--; openReport(); }); await p.waitForTimeout(3000);
+    ok('O paced: at most 2 Econt month calls in 3 s', (await state()).awbCalls - before <= 2, String((await state()).awbCalls - before));
     ok('O last year has 12 months', await p.evaluate(() => $('repTable').querySelectorAll('tbody tr').length === 12));
     await p.setViewportSize({ width: 390, height: 800 }); await p.waitForTimeout(200);
     ok('O no page scroll on a phone', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));

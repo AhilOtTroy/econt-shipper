@@ -20,6 +20,7 @@ const BODY_LIMIT = 1e6; // bytes of a request body
 // Friendly (user-facing) messages, in the UI's language (the client sends body.lang).
 const FRIENDLY = {
   missing_creds: { bg: 'Липсват данни за вход в Еконт.', en: 'Missing Econt credentials.' },
+  rate_limited: { bg: 'Еконт временно отказва заявки (твърде много наведнъж). Изчакай 1-2 минути и опитай пак.', en: 'Econt is refusing requests for a moment (too many at once). Wait 1-2 minutes and try again.' },
   missing_number: { bg: 'Липсва номер на товарителница.', en: 'No waybill number.' },
   not_deleted: { bg: 'Еконт не анулира товарителницата. Ако пратката вече е предадена, анулирай я от Еконт.', en: 'Econt did not cancel the waybill. If the parcel was already handed over, cancel it with Econt.' },
   sender_missing: { bg: 'Липсват име и телефон на подателя. Довърши настройката.', en: 'Sender name or phone is missing. Finish setup.' },
@@ -91,6 +92,8 @@ function errorPayload(e) {
     const msg = msgs.length ? [...new Set(msgs)].join('; ') : ('Econt HTTP ' + e.status);
     const out = { ok: false, error: msg, status: e.status, body: b };
     if (isAuthFail(e)) out.code = 'bad_login';
+    // Econt's rate limit: its own words, if any, plus what to do.
+    if (e.status === 429 || /too many requests/i.test(msg)) { out.code = 'rate_limited'; out.error = FRIENDLY.rate_limited.bg; out.errorEn = FRIENDLY.rate_limited.en; }
     return out;
   }
   return { ok: false, error: e.message };

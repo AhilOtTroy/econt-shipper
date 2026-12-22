@@ -56,7 +56,7 @@ const I18N = {
     rep_title: 'Отчет за {y}', rep_month: 'Месец', rep_n: 'Пратки', rep_cod: 'Оборот', rep_paid: 'Изплатено', rep_ship: 'Доставка', rep_ret: 'Върнати', rep_total: 'Общо {y}',
     rep_loading: 'Зареждам от Еконт: {i} от {n} месеца', rep_done: 'Данните са от Еконт.', rep_failed: 'Не успях да заредя всичко от Еконт: {err}. Показвам каквото имам.', rep_prev: 'Предишна година', rep_next: 'Следваща година', rep_refresh: 'Зареди отново от Еконт',
     rep_months: ['Януари', 'Февруари', 'Март', 'Април', 'Май', 'Юни', 'Юли', 'Август', 'Септември', 'Октомври', 'Ноември', 'Декември'],
-    rep_note: 'Оборот е сборът на наложените платежи. Изплатено са парите, които Еконт ти е превел. Доставка е цената на пратките, които си платил ти. Сумите в лева са превърнати в евро.',
+    rep_note: 'Оборот е сборът на наложените платежи. Изплатено са парите, които Еконт ти е превел. Доставка е цената на пратките, които си платил ти. Сумите в лева са превърнати в евро. Еконт дава списъка с пратки само за последните месеци: където пише ‒, има само изплатеното.',
     // settings
     settings_h: 'Настройки',
     set_account: 'Профил в Еконт', set_account_d: 'Потребителското име и паролата ти за Еконт. Паролата остава на това устройство, криптирана с PIN.',
@@ -221,7 +221,7 @@ const I18N = {
     rep_title: 'Report for {y}', rep_month: 'Month', rep_n: 'Parcels', rep_cod: 'Turnover', rep_paid: 'Paid out', rep_ship: 'Delivery', rep_ret: 'Returned', rep_total: 'Total {y}',
     rep_loading: 'Loading from Econt: {i} of {n} months', rep_done: 'The figures come from Econt.', rep_failed: 'Could not load everything from Econt: {err}. Showing what I have.', rep_prev: 'Previous year', rep_next: 'Next year', rep_refresh: 'Load again from Econt',
     rep_months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
-    rep_note: 'Turnover is the sum of the cash on delivery amounts. Paid out is the money Econt transferred to you. Delivery is what you paid for parcels you sent as the payer. Leva amounts are converted to euro.',
+    rep_note: 'Turnover is the sum of the cash on delivery amounts. Paid out is the money Econt transferred to you. Delivery is what you paid for parcels you sent as the payer. Leva amounts are converted to euro. Econt lists shipments only for recent months: where it shows ‒, only the payouts are known.',
     // settings
     settings_h: 'Settings',
     set_account: 'Econt account', set_account_d: 'Your Econt username and password. The password stays on this device, encrypted with your PIN.',
@@ -1022,7 +1022,7 @@ $('navReport').onclick = () => switchTab('report');
 // Econt's own records per month (core/report.js sums them), kept per mode in
 // localStorage so history stays even if Econt only goes back so far. A month is
 // loaded again until it is final (45 days after it ended), and at most every 10 min.
-const REPORT_KEY = 'econt_report';
+const REPORT_KEY = 'econt_report_v2'; // v2: months with no shipment data are no longer 0
 let REP_YEAR = new Date().getFullYear(), REP_SEQ = 0;
 function repStore() { try { return JSON.parse(localStorage.getItem(REPORT_KEY)) || {}; } catch { return {}; } }
 function repSave(st) { try { localStorage.setItem(REPORT_KEY, JSON.stringify(st)); } catch {} }
@@ -1032,20 +1032,37 @@ function repMonths(year) {
   for (let m = last; m >= 1; m--) out.push(`${year}-${String(m).padStart(2, '0')}`);
   return out;
 }
+// Econt limits how many requests an account may make: the report asks for one page
+// at a time with a pause between them, and only for months it does not have yet
+// (the running month every 30 minutes, an open month once a day). The arrows button
+// asks again for every month of the year.
+const REP_GAP_MS = 1200;
+let REP_BUSY = false;
+function repNeeds(key, have, force) {
+  if (!have || force) return true;
+  if (EcontReport.isFinal(key, have.at)) return false;
+  const now = new Date(), cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return Date.now() - have.at > (key === cur ? 1800000 : 86400000);
+}
 async function repLoadMonth(key, force) {
   const st = repStore(), mode = CONFIG.mode, have = st[mode] && st[mode][key];
-  if (have && !force && (EcontReport.isFinal(key, have.at) || Date.now() - have.at < 600000)) return { ok: true, m: have };
+  if (!repNeeds(key, have, force)) return { ok: true, m: have, cached: true };
   const { from, to } = EcontReport.monthRange(key), c = creds();
   let list = [];
   for (let page = 1, pages = 1; page <= pages && page <= 200; page++) {
-    const r = await api('/api/report/awb', { creds: c, dateFrom: from, dateTo: to, page }, { retry: true, passThrough: 'reply_cut' });
+    if (page > 1) await sleep(REP_GAP_MS);
+    const r = await api('/api/report/awb', { creds: c, dateFrom: from, dateTo: to, page }, { passThrough: 'reply_cut' });
     if (!r || r.ok === false) return r || { ok: false, error: t('net_down') };
     const pg = EcontReport.awbPage(r);
     list = list.concat(pg.list); pages = pg.totalPages;
   }
-  const pay = await api('/api/report/pay', { creds: c, dateFrom: from, dateTo: to }, { retry: true, passThrough: 'reply_cut' });
+  await sleep(REP_GAP_MS);
+  const pay = await api('/api/report/pay', { creds: c, dateFrom: from, dateTo: to }, { passThrough: 'reply_cut' });
   if (!pay || pay.ok === false) return pay || { ok: false, error: t('net_down') };
   const m = Object.assign(EcontReport.sumShipments(list), { paid: EcontReport.sumPayments(pay), at: Date.now() });
+  // Econt lists shipments only for recent months: none listed while money was paid
+  // out means "no data", not "no parcels".
+  if (!list.length && m.paid > 0) Object.assign(m, { n: null, cod: null, ship: null, ret: null });
   const st2 = repStore(); (st2[mode] = st2[mode] || {})[key] = m; repSave(st2);
   return { ok: true, m };
 }
@@ -1054,7 +1071,8 @@ function renderReport(loading) {
   $('repTitle').textContent = t('rep_title', { y });
   $('repNext').disabled = y >= new Date().getFullYear();
   const names = t('rep_months'), money = (v) => fmtMoney(v || 0, 'EUR');
-  const cells = (m) => (m ? [m.n, money(m.cod), money(m.paid), money(m.ship), m.ret].map((v) => `<td>${esc(String(v))}</td>`).join('')
+  const nd = (v, f) => (v == null ? '\u2012' : f ? f(v) : v);
+  const cells = (m) => (m ? [nd(m.n), nd(m.cod, money), money(m.paid), nd(m.ship, money), nd(m.ret)].map((v) => `<td>${esc(String(v))}</td>`).join('')
     : '<td class="wait" colspan="5"></td>');
   const tot = EcontReport.total(keys.map((k) => data[k]));
   $('repTable').innerHTML = `<thead><tr><th scope="col">${esc(t('rep_month'))}</th>${['rep_n', 'rep_cod', 'rep_paid', 'rep_ship', 'rep_ret'].map((k) => `<th scope="col">${esc(t(k))}</th>`).join('')}</tr></thead>
@@ -1062,29 +1080,27 @@ function renderReport(loading) {
     <tfoot><tr><td><span class="mlong">${esc(t('rep_total', { y }))}</span><span class="mshort">${esc(t('rep_total', { y: '' }).trim())}</span></td>${cells(tot)}</tr></tfoot>`;
 }
 async function openReport(force) {
-  const seq = ++REP_SEQ, keys = repMonths(REP_YEAR);
   renderReport();
-  const btn = $('repRefresh'); btnBusy(btn, true);
+  if (REP_BUSY) return;          // one load at a time, whatever is tapped meanwhile
+  const keys = repMonths(REP_YEAR), seq = ++REP_SEQ;
+  const data = (repStore()[CONFIG.mode]) || {}, todo = keys.filter((k) => repNeeds(k, data[k], force));
+  if (!todo.length) { $('repStatus').textContent = t('rep_done'); return; }
+  const btn = $('repRefresh'); btnBusy(btn, true); REP_BUSY = true;
   let fail = null, done = 0;
   try {
-    let next = 0;
-    const lane = async () => {
-      while (next < keys.length && !fail && seq === REP_SEQ) {
-        const k = keys[next++];
-        $('repStatus').textContent = t('rep_loading', { i: Math.min(done + 1, keys.length), n: keys.length });
-        const r = await repLoadMonth(k, force);
-        if (seq !== REP_SEQ) return;
-        if (!r.ok) { fail = r; return; }
-        done++; renderReport();
-      }
-    };
-    await Promise.all([lane(), lane()]);
-    if (seq !== REP_SEQ) return;
-    $('repStatus').textContent = fail ? t('rep_failed', { err: fail.error || '' }) : t('rep_done');
-  } finally { if (seq === REP_SEQ) btnBusy(btn, false); }
+    for (const k of todo) {
+      if (seq !== REP_SEQ || $('tab-report').classList.contains('hide')) break;
+      $('repStatus').textContent = t('rep_loading', { i: done + 1, n: todo.length });
+      if (done) await sleep(REP_GAP_MS);
+      const r = await repLoadMonth(k, force);
+      if (!r.ok) { fail = r; break; }
+      done++; renderReport();
+    }
+    if (seq === REP_SEQ) $('repStatus').textContent = fail ? t('rep_failed', { err: (LANG === 'en' && fail.errorEn) || fail.error || '' }) : t('rep_done');
+  } finally { REP_BUSY = false; btnBusy(btn, false); }
 }
-$('repPrev').onclick = () => { REP_YEAR--; openReport(); };
-$('repNext').onclick = () => { if (REP_YEAR < new Date().getFullYear()) { REP_YEAR++; openReport(); } };
+$('repPrev').onclick = () => { if (REP_BUSY) return; REP_YEAR--; openReport(); };
+$('repNext').onclick = () => { if (!REP_BUSY && REP_YEAR < new Date().getFullYear()) { REP_YEAR++; openReport(); } };
 $('repRefresh').onclick = () => openReport(true);
 $('settingsBtn').onclick = () => { fillSettingsForm(); show('settings'); fetchOfficeStatus(); };
 $('settingsBackBtn').onclick = () => show('app');
