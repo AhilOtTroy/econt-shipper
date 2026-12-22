@@ -124,6 +124,21 @@ async function getShipmentStatusesRaw(creds, shipmentNumbers, opts) {
   return res;
 }
 
+// Econt's reply to a report call, handed over unread (it can be large).
+async function callEcontRaw(creds, path, body, opts) {
+  const res = await econtFetch(creds, path, body, Object.assign({}, opts, { headers: { 'Accept-Encoding': 'identity' } }));
+  if (!res.ok) throw await httpError(res, baseUrl(creds, opts) + path);
+  return res;
+}
+// The account's waybills created between two dates, one page at a time.
+function getMyAWBRaw(creds, dateFrom, dateTo, page, opts) {
+  return callEcontRaw(creds, '/Shipments/ShipmentService.getMyAWB.json', { dateFrom, dateTo, page }, opts);
+}
+// Cash-on-delivery money Econt paid out between two dates.
+function getPaymentReportRaw(creds, dateFrom, dateTo, opts) {
+  return callEcontRaw(creds, '/PaymentReport/PaymentReportService.PaymentReport.json', { dateFrom, dateTo }, opts);
+}
+
 // The client's own profile(s). Carries `cdPayOptions[]` — the COD payout
 // agreements (споразумения) registered on the account. A bank agreement holds
 // the IBAN/BIC; a label references one by its `num`, never by raw IBAN.
@@ -231,4 +246,4 @@ function buildLabel(sender, defaults, o) {
   return label;
 }
 
-module.exports = { callEcont, getOffices, getOfficesRaw, createLabel, deleteLabels, getShipmentStatuses, getShipmentStatusesRaw, getClientProfiles, buildLabel, baseUrl, basicAuth, DEFAULT_BASES };
+module.exports = { callEcont, getOffices, getOfficesRaw, createLabel, deleteLabels, getMyAWBRaw, getPaymentReportRaw, getShipmentStatuses, getShipmentStatusesRaw, getClientProfiles, buildLabel, baseUrl, basicAuth, DEFAULT_BASES };

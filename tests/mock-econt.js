@@ -42,6 +42,7 @@ function freshState() {
     creates: 0, previews: 0, validates: 0, tracks: 0, profiles: 0,
     offices: { production: 0, demo: 0 },
     createdLabels: [], lastLabel: null, lastTrack: null,
+    history: [], payments: [], awbCalls: 0, payCalls: 0, // report data seeded with {history, payments}
     officesAcceptEncoding: null, // what the last getOffices request accepted (the relay asks for identity)
     trackAcceptEncoding: null,   // the same for getShipmentStatuses
     nextNum: 1051602900001,
@@ -325,6 +326,29 @@ async function handleEcont(req, res, mode, service) {
   }
   // Cancel: a waybill made here and not yet "accepted" is deleted; any other number
   // gets Econt's per-number error, as for a parcel already handed over.
+  // The report. getMyAWB: seeded history plus waybills made here, 3 to a page so
+  // paging is exercised; dates come back as epoch ms and "€" as on the demo API.
+  if (service === 'Shipments/ShipmentService.getMyAWB.json') {
+    return withFault(req, res, 'awb', async () => {
+      if (!authOk) { authFailure(res); return null; }
+      STATE.awbCalls++;
+      const from = Date.parse(body.dateFrom + 'T00:00:00Z'), to = Date.parse(body.dateTo + 'T23:59:59Z');
+      const made = STATE.createdLabels.filter((l) => l.mode === mode).map((l) => ({ shipmentNumber: String(l.number), createdDate: l.at, status: l.deleted ? 'Анулирана' : 'Очаква предаване към Еконт',
+        cdAmount: (l.label.services && l.label.services.cdAmount) || 0, cdCurrency: '€', courierServiceAmount: 6.4, courierServiceCurrency: '€', courierServiceMasterPayer: l.label.paymentSenderMethod ? 'sender' : 'receiver', receiverPhone: l.phone }));
+      const all = STATE.history.concat(made).filter((x) => x.createdDate >= from && x.createdDate <= to);
+      const page = Math.max(1, Number(body.page) || 1), per = 3;
+      return { status: 200, obj: { dateFrom: body.dateFrom, dateTo: body.dateTo, page, totalPages: Math.max(1, Math.ceil(all.length / per)), results: all.slice((page - 1) * per, page * per) } };
+    });
+  }
+  if (service === 'PaymentReport/PaymentReportService.PaymentReport.json') {
+    return withFault(req, res, 'pay', async () => {
+      if (!authOk) { authFailure(res); return null; }
+      STATE.payCalls++;
+      const from = Date.parse(body.dateFrom + 'T00:00:00Z'), to = Date.parse(body.dateTo + 'T23:59:59Z');
+      const rows = STATE.payments.filter((r) => r.at >= from && r.at <= to).map((r) => ({ num: r.num, type: 'cd', payType: 'bank', payDate: r.at, amount: r.amount, currency: r.currency || '€', createdTime: r.at }));
+      return { status: 200, obj: { PaymentReportRows: rows.length ? rows : null } };
+    });
+  }
   if (service === 'Shipments/LabelService.deleteLabels.json') {
     return withFault(req, res, 'delete', async () => {
       if (!authOk) { authFailure(res); return null; }
@@ -392,6 +416,8 @@ function applyControl(c) {
   if (c.bigOffices != null) BIG = !!c.bigOffices;
   if (Array.isArray(c.extraOffices)) EXTRA = c.extraOffices;
   if (c.heavyTracking != null) HEAVY = !!c.heavyTracking;
+  if (Array.isArray(c.history)) STATE.history = c.history;
+  if (Array.isArray(c.payments)) STATE.payments = c.payments;
 }
 
 function handler(req, res) {

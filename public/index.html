@@ -274,13 +274,28 @@ try {
 
   /* ===================== APP: tabs ===================== */
   .tabs { position: relative; display: flex; gap: 5px; margin: 16px 0 24px; border-bottom: 1px solid var(--g-border); }
-  .tabs .tab { width: 120px; height: 44px; padding: 0 8px; border-radius: 6px 6px 0 0; background: transparent; box-shadow: none; color: var(--g-gray-900); }
+  .tabs .tab { width: 112px; height: 44px; padding: 0 8px; border-radius: 6px 6px 0 0; background: transparent; box-shadow: none; color: var(--g-gray-900); }
   @media (hover: hover) { .tabs .tab:hover { background: transparent; color: var(--g-gray-1000); } }
   .tabs .tab:active { background: var(--g-alpha-100); }
   .tabs .tab.active { color: var(--g-gray-1000); }
   .tabs .tab:focus-visible { outline: 2px solid transparent; outline-offset: -2px; box-shadow: inset 0 0 0 2px var(--g-blue-700); }
   /* The underline slides to the chosen tab (app.js moves it by its own width + the 5px gap). */
-  .seg-ind { position: absolute; left: 0; bottom: -1px; width: 120px; height: 2px; background: var(--g-gray-1000); transition: transform .3s var(--ease); }
+  .rep-wrap { overflow-x: auto; margin: 8px 0 12px; }
+  .rep { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .rep th, .rep td { padding: 10px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--g-border); }
+  .rep th:first-child, .rep td:first-child { text-align: left; padding-left: 0; }
+  .rep thead th { font-weight: 500; color: var(--g-gray-900); font-size: 13px; }
+  .rep tfoot td { font-weight: 600; border-bottom: 0; }
+  .rep td.wait { color: var(--g-gray-700); }
+  .rep-note { font-size: 13px; line-height: 18px; max-width: 64ch; }
+  .rep .mshort { display: none; }
+  @media (max-width: 520px) {
+    .rep { font-size: 13px; }
+    .rep th, .rep td { padding: 9px 3px; }
+    .rep thead th { font-size: 12px; white-space: normal; vertical-align: bottom; }
+    .rep .mlong { display: none; } .rep .mshort { display: inline; }
+  }
+  .seg-ind { position: absolute; left: 0; bottom: -1px; width: 112px; height: 2px; background: var(--g-gray-1000); transition: transform .3s var(--ease); }
 
   /* ===================== APP: composer ===================== */
   .composer { border: 1px solid var(--g-border-strong); border-radius: 12px; background: var(--g-bg-100); transition: border-color .15s, box-shadow .15s; }
@@ -1056,6 +1071,7 @@ try {
       <span class="seg-ind" aria-hidden="true"></span>
       <button id="navNew" class="tab active" type="button" role="tab" aria-selected="true" aria-controls="tab-new" data-i18n="nav_new">Нова пратка</button>
       <button id="navParcels" class="tab" type="button" role="tab" aria-selected="false" aria-controls="tab-parcels" data-i18n="nav_parcels">Пратки</button>
+      <button id="navReport" class="tab" type="button" role="tab" aria-selected="false" aria-controls="tab-report" data-i18n="nav_report">Отчет</button>
     </div>
 
     <div id="tab-new" role="tabpanel" aria-labelledby="navNew">
@@ -1268,6 +1284,19 @@ try {
       </div>
       <div id="parcelList" class="plist"></div>
     </div>
+
+    <div id="tab-report" class="hide" role="tabpanel" aria-labelledby="navReport">
+      <div class="pl-title">
+        <h2 class="sec-h" id="repTitle">Отчет</h2>
+        <span class="spacer"></span>
+        <button class="icon" id="repPrev" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button class="icon" id="repNext" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="icon" id="repRefresh" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6"/><path d="M20.2 14a8.2 8.2 0 1 1-1.9-8.4L21 8.2"/></svg></button>
+      </div>
+      <p class="pl-sub" id="repStatus" role="status"></p>
+      <div class="rep-wrap"><table class="rep" id="repTable"></table></div>
+      <p class="muted rep-note" data-i18n="rep_note">Оборот е сборът на наложените платежи. Изплатено са парите, които Еконт ти е превел. Доставка е цената на пратките, които си платил ти. Сумите в лева са превърнати в евро.</p>
+    </div>
   </div>
 
   <div class="footer"><span id="footerCopy"></span><a href="#" id="footerAbout"></a></div>
@@ -1278,6 +1307,7 @@ try {
 <script src="/core/parser.js"></script>
 <script src="/core/match.js"></script>
 <script src="/core/track.js"></script>
+<script src="/core/report.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

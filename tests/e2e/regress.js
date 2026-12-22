@@ -214,6 +214,31 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     ok('N refused cancel keeps the parcel', await p.evaluate(() => loadParcels().some((x) => x.number === '1999999999991')));
     ok('N refused cancel shows Econt words', /приета/.test(await p.textContent('.parcel[data-num="1999999999991"] [data-cmsg]')));
     ok('N no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
+  // O. Monthly report from Econt: shipments over several pages, payouts, leva turned
+  // into euro, cancelled waybills left out, months saved and not asked for again.
+  { const y = new Date().getFullYear(), at = (m, d) => Date.UTC(y, m - 1, d, 10);
+    const h = [];
+    for (let i = 0; i < 7; i++) h.push({ shipmentNumber: '19000000000' + i, createdDate: at(1, 3 + i), status: i === 6 ? 'Върната на подателя' : 'Доставена', cdAmount: 10, cdCurrency: '€', courierServiceAmount: 5, courierServiceCurrency: '€', courierServiceMasterPayer: i < 2 ? 'sender' : 'receiver' });
+    h.push({ shipmentNumber: '1900000000099', createdDate: at(1, 20), status: 'Анулирана', cdAmount: 500, cdCurrency: '€' });
+    h.push({ shipmentNumber: '1900000000100', createdDate: at(1, 21), status: 'Доставена', cdAmount: 19.5583, cdCurrency: 'BGN', courierServiceMasterPayer: 'receiver' });
+    await mock.control({ history: h, payments: [{ num: 1, at: at(1, 15), amount: 60, currency: '€' }, { num: 2, at: at(1, 28), amount: 9.77915, currency: 'BGN' }] });
+    const p = await fresh(b, { cod: false });
+    await p.evaluate(() => { REP_YEAR = new Date().getFullYear(); switchTab('report'); });
+    await p.waitForFunction(() => /Econt|Еконт/.test($('repStatus').textContent) && !$('repRefresh').hasAttribute('aria-busy'), null, { timeout: 30000 });
+    const jan = await p.evaluate((y) => (JSON.parse(localStorage.getItem('econt_report'))[CONFIG.mode] || {})[y + '-01'], y);
+    ok('O January counted over 3 pages, cancelled left out', jan && jan.n === 8, JSON.stringify(jan));
+    ok('O turnover in euro (leva converted)', jan && jan.cod === 80, JSON.stringify(jan));
+    ok('O paid out', jan && jan.paid === 65, JSON.stringify(jan));
+    ok('O delivery I paid', jan && jan.ship === 10 && jan.ret === 1, JSON.stringify(jan));
+    ok('O table shows the year total', /Общо/.test(await p.textContent('#repTable tfoot')) && /80/.test(await p.textContent('#repTable tfoot')));
+    const calls = (await state()).awbCalls;
+    await p.evaluate(() => switchTab('new')); await p.evaluate(() => switchTab('report')); await p.waitForTimeout(1500);
+    ok('O saved months not asked again', (await state()).awbCalls === calls, `${calls} -> ${(await state()).awbCalls}`);
+    await p.evaluate(() => { REP_YEAR--; openReport(); }); await p.waitForTimeout(3000);
+    ok('O last year has 12 months', await p.evaluate(() => $('repTable').querySelectorAll('tbody tr').length === 12));
+    await p.setViewportSize({ width: 390, height: 800 }); await p.waitForTimeout(200);
+    ok('O no page scroll on a phone', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    ok('O no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
   await b.close();
   finish();
 })().catch((e) => finish(e));

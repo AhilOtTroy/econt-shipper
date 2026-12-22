@@ -28,6 +28,7 @@ const FRIENDLY = {
   office_missing: { bg: 'Не е избран офис за подаване. Отвори Настройки и избери офис.', en: 'Your drop-off office is not set. Open Settings and choose your office.' },
   app_updated: { bg: 'Приложението е обновено. Презаредете страницата.', en: 'The app was updated. Reload the page.' },
 };
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const fr = (body, key, params) => FRIENDLY[key][body && body.lang === 'en' ? 'en' : 'bg']
   .replace(/\{(\w+)\}/g, (m, k) => (params && params[k] != null ? String(params[k]) : m));
 
@@ -249,6 +250,25 @@ const ROUTES = {
       if (e.friendly) return json(200, { ok: false, error: e.message });
       return json(200, errorPayload(e));
     }
+  },
+  // The monthly report: Econt's own records, handed over unread and summed in the
+  // browser (public/core/report.js). Dates are YYYY-MM-DD.
+  '/api/report/awb': async (body, opts) => {
+    try {
+      const creds = getCreds(body);
+      if (!DATE_RE.test(body.dateFrom || '') || !DATE_RE.test(body.dateTo || '')) return json(200, { ok: false, error: 'bad dates' });
+      const page = Math.max(1, Math.min(200, parseInt(body.page, 10) || 1));
+      const res = await econt.getMyAWBRaw(creds, body.dateFrom, body.dateTo, page, opts);
+      return new Response(res.body, { status: 200, headers: { 'Content-Type': JSON_TYPE, 'Cache-Control': 'no-store' } });
+    } catch (e) { return failed(e); }
+  },
+  '/api/report/pay': async (body, opts) => {
+    try {
+      const creds = getCreds(body);
+      if (!DATE_RE.test(body.dateFrom || '') || !DATE_RE.test(body.dateTo || '')) return json(200, { ok: false, error: 'bad dates' });
+      const res = await econt.getPaymentReportRaw(creds, body.dateFrom, body.dateTo, opts);
+      return new Response(res.body, { status: 200, headers: { 'Content-Type': JSON_TYPE, 'Cache-Control': 'no-store' } });
+    } catch (e) { return failed(e); }
   },
   '/api/preview': (body, opts) => labelRoute(body, opts, 'calculate'),
   '/api/create': (body, opts) => labelRoute(body, opts, 'create'),

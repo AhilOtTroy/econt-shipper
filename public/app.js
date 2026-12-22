@@ -52,7 +52,11 @@ const I18N = {
     cod_currency: 'Валута на наложения платеж', setup_finish: 'Завърши настройката',
     // lock
     lock_title: 'Въведи PIN', lock_sub: 'Входът ти за Еконт е заключен на това устройство.', unlock: 'Отключи', forget: 'Изтрий от това устройство и започни наново',
-    nav_new: 'Нова пратка', nav_parcels: 'Пратки',
+    nav_new: 'Нова пратка', nav_parcels: 'Пратки', nav_report: 'Отчет',
+    rep_title: 'Отчет за {y}', rep_month: 'Месец', rep_n: 'Пратки', rep_cod: 'Оборот', rep_paid: 'Изплатено', rep_ship: 'Доставка', rep_ret: 'Върнати', rep_total: 'Общо {y}',
+    rep_loading: 'Зареждам от Еконт: {i} от {n} месеца', rep_done: 'Данните са от Еконт.', rep_failed: 'Не успях да заредя всичко от Еконт: {err}. Показвам каквото имам.', rep_prev: 'Предишна година', rep_next: 'Следваща година', rep_refresh: 'Зареди отново от Еконт',
+    rep_months: ['Януари', 'Февруари', 'Март', 'Април', 'Май', 'Юни', 'Юли', 'Август', 'Септември', 'Октомври', 'Ноември', 'Декември'],
+    rep_note: 'Оборот е сборът на наложените платежи. Изплатено са парите, които Еконт ти е превел. Доставка е цената на пратките, които си платил ти. Сумите в лева са превърнати в евро.',
     // settings
     settings_h: 'Настройки',
     set_account: 'Профил в Еконт', set_account_d: 'Потребителското име и паролата ти за Еконт. Паролата остава на това устройство, криптирана с PIN.',
@@ -213,7 +217,11 @@ const I18N = {
     cod_currency: 'Cash on delivery currency', setup_finish: 'Finish setup',
     // lock
     lock_title: 'Enter your PIN', lock_sub: 'Your Econt login is locked on this device.', unlock: 'Unlock', forget: 'Remove from this device and start over',
-    nav_new: 'New parcel', nav_parcels: 'Parcels',
+    nav_new: 'New parcel', nav_parcels: 'Parcels', nav_report: 'Report',
+    rep_title: 'Report for {y}', rep_month: 'Month', rep_n: 'Parcels', rep_cod: 'Turnover', rep_paid: 'Paid out', rep_ship: 'Delivery', rep_ret: 'Returned', rep_total: 'Total {y}',
+    rep_loading: 'Loading from Econt: {i} of {n} months', rep_done: 'The figures come from Econt.', rep_failed: 'Could not load everything from Econt: {err}. Showing what I have.', rep_prev: 'Previous year', rep_next: 'Next year', rep_refresh: 'Load again from Econt',
+    rep_months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    rep_note: 'Turnover is the sum of the cash on delivery amounts. Paid out is the money Econt transferred to you. Delivery is what you paid for parcels you sent as the payer. Leva amounts are converted to euro.',
     // settings
     settings_h: 'Settings',
     set_account: 'Econt account', set_account_d: 'Your Econt username and password. The password stays on this device, encrypted with your PIN.',
@@ -379,9 +387,10 @@ function applyLang() {
   $('footerCopy').textContent = `© ${new Date().getFullYear()} ${CREATOR.name || 'Econt Shipper'}`;
   $('footerAbout').textContent = dict.footer_about || I18N.en.footer_about;
   // Translated accessible names for the emoji-only controls.
-  for (const [id, k] of [['infoBtn', 'a11y_info'], ['settingsBtn', 'a11y_settings'], ['lockNowBtn', 'a11y_lock'], ['brandHome', 'a11y_home'], ['attachBtn', 'a11y_attach'], ['pasteBtn', 'a11y_paste'], ['recalcBtn', 'recalc'], ['msg', 'paste_label'], ['refreshParcelsBtn', 'parcels_refresh']]) {
+  for (const [id, k] of [['infoBtn', 'a11y_info'], ['settingsBtn', 'a11y_settings'], ['lockNowBtn', 'a11y_lock'], ['brandHome', 'a11y_home'], ['attachBtn', 'a11y_attach'], ['pasteBtn', 'a11y_paste'], ['recalcBtn', 'recalc'], ['msg', 'paste_label'], ['refreshParcelsBtn', 'parcels_refresh'], ['repPrev', 'rep_prev'], ['repNext', 'rep_next'], ['repRefresh', 'rep_refresh']]) {
     const el = $(id); if (el) { el.setAttribute('aria-label', t(k)); el.title = t(k); }
   }
+  if ($('tab-report') && !$('tab-report').classList.contains('hide')) renderReport();
   // Money fields sit next to their checkbox label; each gets its own spoken name.
   for (const [id, k] of [['pCodAmount', 'a11y_cod_amount'], ['pCodCur', 'cod_currency'], ['pDeclAmount', 'a11y_decl_amount'], ['pDeclCur', 'a11y_decl_cur'], ['pTypeSeg', 'set_shiptype']]) {
     const el = $(id); if (el) el.setAttribute('aria-label', t(k));
@@ -953,16 +962,17 @@ $('forgetYes').onclick = () => { localStorage.removeItem(KEY); location.reload()
 $('lockNowBtn').onclick = () => { SESSION.password = null; SESSION.pin = null; showLock(); };
 
 // ===================== APP =====================
+const TABS = [['new', 'navNew'], ['parcels', 'navParcels'], ['report', 'navReport']];
 function switchTab(which) {
-  $('navNew').classList.toggle('active', which === 'new');
-  $('navParcels').classList.toggle('active', which === 'parcels');
-  $('navNew').setAttribute('aria-selected', String(which === 'new'));
-  $('navParcels').setAttribute('aria-selected', String(which === 'parcels'));
-  $('tab-new').classList.toggle('hide', which !== 'new');
-  $('tab-parcels').classList.toggle('hide', which !== 'parcels');
-  const ind = document.querySelector('.seg-ind');
-  if (ind) ind.style.transform = which === 'parcels' ? 'translateX(calc(100% + 5px))' : 'translateX(0)';
+  TABS.forEach(([k, nav], i) => {
+    $(nav).classList.toggle('active', which === k);
+    $(nav).setAttribute('aria-selected', String(which === k));
+    $('tab-' + k).classList.toggle('hide', which !== k);
+    const ind = document.querySelector('.seg-ind');
+    if (ind && which === k) ind.style.transform = i ? `translateX(calc(${i} * (100% + 5px)))` : 'translateX(0)';
+  });
   if (which === 'parcels') openParcels(); else stopTimers();
+  if (which === 'report') openReport();
 }
 // The Demo badge follows CONFIG.mode wherever the mode changes (unlock, Save, a login check).
 function syncModeBadge() { const badge = $('modeBadge'); badge.textContent = t('badge_demo'); badge.style.display = CONFIG.mode === 'demo' ? '' : 'none'; }
@@ -1006,6 +1016,76 @@ function enterApp() {
 }
 $('navNew').onclick = () => switchTab('new');
 $('navParcels').onclick = () => switchTab('parcels');
+$('navReport').onclick = () => switchTab('report');
+
+// ===================== monthly report =====================
+// Econt's own records per month (core/report.js sums them), kept per mode in
+// localStorage so history stays even if Econt only goes back so far. A month is
+// loaded again until it is final (45 days after it ended), and at most every 10 min.
+const REPORT_KEY = 'econt_report';
+let REP_YEAR = new Date().getFullYear(), REP_SEQ = 0;
+function repStore() { try { return JSON.parse(localStorage.getItem(REPORT_KEY)) || {}; } catch { return {}; } }
+function repSave(st) { try { localStorage.setItem(REPORT_KEY, JSON.stringify(st)); } catch {} }
+function repMonths(year) {
+  const now = new Date(), last = year === now.getFullYear() ? now.getMonth() + 1 : 12;
+  const out = [];
+  for (let m = last; m >= 1; m--) out.push(`${year}-${String(m).padStart(2, '0')}`);
+  return out;
+}
+async function repLoadMonth(key, force) {
+  const st = repStore(), mode = CONFIG.mode, have = st[mode] && st[mode][key];
+  if (have && !force && (EcontReport.isFinal(key, have.at) || Date.now() - have.at < 600000)) return { ok: true, m: have };
+  const { from, to } = EcontReport.monthRange(key), c = creds();
+  let list = [];
+  for (let page = 1, pages = 1; page <= pages && page <= 200; page++) {
+    const r = await api('/api/report/awb', { creds: c, dateFrom: from, dateTo: to, page }, { retry: true, passThrough: 'reply_cut' });
+    if (!r || r.ok === false) return r || { ok: false, error: t('net_down') };
+    const pg = EcontReport.awbPage(r);
+    list = list.concat(pg.list); pages = pg.totalPages;
+  }
+  const pay = await api('/api/report/pay', { creds: c, dateFrom: from, dateTo: to }, { retry: true, passThrough: 'reply_cut' });
+  if (!pay || pay.ok === false) return pay || { ok: false, error: t('net_down') };
+  const m = Object.assign(EcontReport.sumShipments(list), { paid: EcontReport.sumPayments(pay), at: Date.now() });
+  const st2 = repStore(); (st2[mode] = st2[mode] || {})[key] = m; repSave(st2);
+  return { ok: true, m };
+}
+function renderReport(loading) {
+  const y = REP_YEAR, keys = repMonths(y), data = (repStore()[CONFIG.mode]) || {};
+  $('repTitle').textContent = t('rep_title', { y });
+  $('repNext').disabled = y >= new Date().getFullYear();
+  const names = t('rep_months'), money = (v) => fmtMoney(v || 0, 'EUR');
+  const cells = (m) => (m ? [m.n, money(m.cod), money(m.paid), money(m.ship), m.ret].map((v) => `<td>${esc(String(v))}</td>`).join('')
+    : '<td class="wait" colspan="5"></td>');
+  const tot = EcontReport.total(keys.map((k) => data[k]));
+  $('repTable').innerHTML = `<thead><tr><th scope="col">${esc(t('rep_month'))}</th>${['rep_n', 'rep_cod', 'rep_paid', 'rep_ship', 'rep_ret'].map((k) => `<th scope="col">${esc(t(k))}</th>`).join('')}</tr></thead>
+    <tbody>${keys.map((k) => `<tr><th scope="row" style="font-weight:400;text-align:left;padding-left:0"><span class="mlong">${esc(names[Number(k.slice(5)) - 1])}</span><span class="mshort">${esc(names[Number(k.slice(5)) - 1].slice(0, 3))}</span></th>${cells(data[k])}</tr>`).join('')}</tbody>
+    <tfoot><tr><td><span class="mlong">${esc(t('rep_total', { y }))}</span><span class="mshort">${esc(t('rep_total', { y: '' }).trim())}</span></td>${cells(tot)}</tr></tfoot>`;
+}
+async function openReport(force) {
+  const seq = ++REP_SEQ, keys = repMonths(REP_YEAR);
+  renderReport();
+  const btn = $('repRefresh'); btnBusy(btn, true);
+  let fail = null, done = 0;
+  try {
+    let next = 0;
+    const lane = async () => {
+      while (next < keys.length && !fail && seq === REP_SEQ) {
+        const k = keys[next++];
+        $('repStatus').textContent = t('rep_loading', { i: Math.min(done + 1, keys.length), n: keys.length });
+        const r = await repLoadMonth(k, force);
+        if (seq !== REP_SEQ) return;
+        if (!r.ok) { fail = r; return; }
+        done++; renderReport();
+      }
+    };
+    await Promise.all([lane(), lane()]);
+    if (seq !== REP_SEQ) return;
+    $('repStatus').textContent = fail ? t('rep_failed', { err: fail.error || '' }) : t('rep_done');
+  } finally { if (seq === REP_SEQ) btnBusy(btn, false); }
+}
+$('repPrev').onclick = () => { REP_YEAR--; openReport(); };
+$('repNext').onclick = () => { if (REP_YEAR < new Date().getFullYear()) { REP_YEAR++; openReport(); } };
+$('repRefresh').onclick = () => openReport(true);
 $('settingsBtn').onclick = () => { fillSettingsForm(); show('settings'); fetchOfficeStatus(); };
 $('settingsBackBtn').onclick = () => show('app');
 // Credentials being tested/saved in settings: brand-new username+password mean
