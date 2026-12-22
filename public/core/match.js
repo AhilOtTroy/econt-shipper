@@ -16,7 +16,7 @@
 }(typeof self !== 'undefined' ? self : this, function (P) {
 'use strict';
 
-const { parseMessage, officeSource, isCustomerOffice, splitBatch, stripNoise, findWaybill, countPhones, namedParcelCount, phoneIndexOf, isCommonFirstName } = P;
+const { parseMessage, officeSource, isCustomerOffice, splitBatch, stripNoise, findWaybill, countPhones, namedParcelCount, phoneIndexOf, isCommonFirstName, isGiven } = P;
 
 // Size limits, as the server had them: a paste that is too big is refused with a
 // message, a very long row is parsed around its phone, a long search is cut to its
@@ -431,6 +431,14 @@ function findOffice(source, offices, max) {
   return answer((said.length ? said : ranked).slice(0, max || PICK_MAX).map((r) => asCandidate(r.f, r.score)), sure);
 }
 
+// "Еконт Смолян Устово Ива 0888…": the parser took "Устово" for a part of the name. The
+// office list knows better: an office's word in front of a first name goes back to it.
+function trimName(parsed, offices) {
+  const w = String(parsed.recipientName || '').split(' '), vocab = officeBook(offices).vocab;
+  while (w.length > 1 && !isGiven(w[0]) && isGiven(w[1]) && vocab.has(w[0].toLowerCase())) w.shift();
+  parsed.recipientName = w.join(' ');
+}
+
 // ---------- the old routes ----------
 
 // The office search box: what was typed, read as an office: up to 12 offices, or all
@@ -472,6 +480,7 @@ async function parseSingle(rawText, opts) {
   if (parsed.deliveryType === 'office') {
     try {
       const offices = await opts.loadOffices();
+      trimName(parsed, offices);
       found = findOffice(officeSource(text, parsed), offices);
     } catch (e) {
       if (e && e.transient) return { ok: false, error: errText(e), transient: true, stale: !!e.stale };
@@ -528,6 +537,7 @@ async function parseBatch(rawText, opts) {
         // A batch row is shipped without anyone looking at the office, so only a sure
         // one is put in it. Otherwise the row asks, and the likely offices go back as
         // suggestions.
+        trimName(parsed, offices);
         const found = findOffice(officeSource(parseWindow(chunk), parsed), offices);
         if (found.sure) row.candidates = found.candidates;
         else if (found.candidates.length) { row.ambiguous = true; row.suggestions = found.candidates; if (found.town) row.town = found.town; }

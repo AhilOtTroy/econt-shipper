@@ -67,6 +67,7 @@ must be installed globally (`NODE_PATH=$(npm root -g)`).
 |------|----------------|
 | `tests/parser-golden.js` | 335 messages, read exactly as the saved answers in `tests/golden` (after a change that is meant to change answers: `node tests/capture-golden.js`, then read the git diff); tracking replies |
 | `tests/offices.js` | 860+ orders in the seller's own format against a real-sized Sofia list, and 70+ hard messages: the right office or a question, never a wrong one |
+| `tests/names.js` | 8600+ messages: 30 names in 36 orders of name, phone and office, small letters and capitals; names that are also towns; no name made up where there is none |
 | `tests/report.js` | the monthly report's sums on replies in Econt's own shape: payouts matched to their parcels, parcels missing from Econt's list, months loaded again |
 | `tests/lookbehind-free.js` | the browser code runs on old Safari (no regex lookbehind, no newer syntax), and every rewritten pattern matches exactly like its old lookbehind form |
 | `tests/e2e/api.js` | every relay route and Econt fault, static headers |

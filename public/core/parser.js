@@ -90,6 +90,9 @@ const GENERIC_PLACE = new Set(['две', 'бяла', 'нова', 'нови', 'с
 // after a location word ("Еконт Троян") or after a full name ("Иван Петров Троян").
 const AMBIG_PLACE = new Set(['троян', 'бояна', 'елена', 'левски', 'раковски', 'стамболийски', 'кубрат', 'тервел', 'исперих', 'роман',
   'албена', 'зорница', 'надежда']);
+// Towns that are first names more often than destinations ("Радомир Петров", "Преслав
+// Илиев"): a name when a surname follows, unless the word before says it is the town.
+const NAME_TOWN = new Set(['радомир', 'преслав', 'искър', 'елин', 'калофер', 'златица', 'добрич']);
 // Address city detection keeps Троян (it left CITIES only so it can be a first name).
 const ADDR_CITIES = new Set([...CITIES, 'троян']);
 // Two-word places made of name-like words.
@@ -123,6 +126,56 @@ const FIRST_NAMES = new Set([
   'деница', 'емилия', 'иглика', 'йорданка', 'кремена', 'красимира', 'любка', 'мила', 'надя', 'невена', 'петра',
   'преслава', 'рая', 'симона', 'стела', 'теменужка', 'християна',
 ]);
+// First names as customers sign: the common ones, short forms, and Turkish and foreign ones
+// that are usual in Bulgaria. Used to tell a person's name from other words, above all where
+// capitals do not help ("иван петров 0888…", "МАРИЯ 0888…").
+const GIVEN = new Set([...FIRST_NAMES, ...(`александър алекс алекси алеко алексей ангел ангелко андон андреан андрей андриан антоан антон антонио аспарух асен атанас бисер благо благовест благой благомир боби богдан
+богомил божидар божил божко бойко бойчо борил борис борислав боян братимир валентин валери васил васко велизар велин велислав велчо венелин венко венцислав венцеслав
+веселин виктор владимир владислав владо воислав вълкан вълко вълчо върбан габриел гаврил галин ганчо генади генчо георги герасим герго гергин герман гео гочо горан господин
+григор груди груйо гълъб давид дамян даниел данаил данчо дарин деан делчо деню денис денислав денчо деян димитър димитрин димо димчо динко диян добри добрин добромир дойчин
+дончо драган драгомир драгослав дянко евгени евлоги евтим едуард елин емануил емил емилиян енчо ерик желю желязко живко жоро заприн захари захарин здравко златан златко
+звездан звезделин ивайло иван иванчо ивелин иво игнат игор илиан илиян илия илко искрен искър ицко йоан йовко йовчо йордан йосиф йонко калин калоян камен кирил кирчо киро
+климент кольо коста костадин константин красен красимир кристиан кристиян крум кръстан кръстьо кузман кънчо калофер лазар лозан людмил любен любо любомир любослав лъчезар
+лъчо лука максим манол манчо марин марио мариян марко мартин матей методи милен милко милчо мирон мирослав мирчо миро митко митьо михаил михо младен момчил минко минчо
+найден наско наум невен неделин неделчо недялко ненко ненчо никита никифор никола николай николчо нино недко огнян орлин павел павлин панайот панко панчо пантелей паскал
+паско паун пейо пейко пейчо пенко пенчо пеньо пепи петко петър петьо пламен продан преслав пресиян радан радко радо радой радомир радослав радостин райко райчо рангел рачо
+роберт роман росен румен румян руси русин рашко сава самуил сашо светлин светлозар светослав севдалин серафим симеон сидер славейко славен славчо спас спасимир стамен
+станимир станислав станко станчо стефан стефко стефчо стилиян стилян страхил стоил стоимен стойко стойчо стоян тенчо теодор теодоси тервел тихомир тодор тома томас томи
+тонко тончо тошко тошо траян трайчо трендафил трифон троян филип хараламби харалампи христо христиан християн христофор цветан цветелин цветко цветомир цветослав ценко
+цанко цоло цоньо цеко чавдар чудомир юлиан юлиян юли юри явор яким янаки янко янчо ясен ярослав адриана айлин албена александра алина алекса алис алиса алисия амелия ана
+анабел анастасия ангелина андреа ани анелия анета анита анна антоанета антония аня аделина ася асенка атанаска багряна беатрис биляна бисера бистра благовеста благойка
+божана божидара боряна борислава богдана богомила бояна бонка бойка бети валентина валерия валя ваня вася василка васка велина величка велислава венелина венера венета
+венка вера вероника веска весела веселина виктория вили виолета виолина владислава вяра василена габриела галя галина гана ганка генка гергана гергина грета гинка глория
+грозданка даниела дана данка дара дарина дария деана дебора деляна деница денислава десислава деси детелина деяна диана дияна диляна дима димана димитрина димка димитра
+добринка добромира доника донка дора дорина доротея ева евгения евдокия евелин евелина екатерина елена еленка елеонора елиана елица елина елисавета елка еми емилия емилияна
+ели елза елвира ема ерика жана жаклин живка жени женя жасмина здравка златка златина златица зара звезделина зоя зорка зорница злата ива иванина иванка ивана ивелина ивета
+ивка ивон иглика илиана илияна илина илонка ина инес инна ирена ирина ирен искра изабела изабел йоана йоанна йовка йонка йорданка йоница калина калинка калия камелия
+катерина катя кремена кристиана кристияна кристина красимира красена катрин карина калояна кети кина кирилка костадинка лазарина лариса лена лидия лили лилия лиляна лина
+лора лозанка людмила луиза любка люба любомира любослава любов магда магдалена мая малина мара маргарита марга мариана мариела мариета марийка марина мария мартина марияна
+меги мелани мелиса мила милена милка милица мими мима минка мира мирела мирослава мирена миглена митка михаела моника маринела марчела надежда надя наталия натали наташа
+невена невяна неделина недялка нели неда нейка ника николина николета николая нина нора никол ненка неля надка олга оля огняна офелия павлина петра петранка петруна петя
+пенка пепа пена пламена полина поля преслава патриция петрана рада радина радка радослава радостина райна ралица рая рени ренета ралина роза розалина розалия росица роксана
+румена румяна руска ружа рита сабина савина сабрина самуила сашка света светла светлана светослава севда севдалина силвана силвена силвия симона сияна славина славка
+славена снежана снежанка соня спаска станимира станислава станка стела стефана стефания стефка стефани стилияна стоянка сузана султана сийка таня татяна теа тея теменуга
+теменужка теодора тереза тина тихомира тони тодорка тошка траяна фани филка христина християна христиана цветана цветанка цветелина цвета цветина цветомира цветослава цонка
+юлиана юлия юлияна явора яна янина яница янка ясена ясмина ярослава али ахмед адем алтай айдън байрам басри бейсим бекир вели вейсел вейсал гюнай гюнер джевдет джемал джем
+емин енис ердем ердинч ердоан ердуан ерхан ерджан фахри фаик февзи фейзи фикрет халил хасан хамди хайри хюсеин хусеин ибрахим илхан исмаил исмет кадир кемал мехмед мехмет
+метин мустафа мурад мурат муса мюмюн наим невзат неджми неджат нури орхан осман рамадан рамазан расим реджеб реджеп ремзи решад рифат садък сабри салих сами себахтин селим
+селахтин сезгин сезер синан сюлейман танер тургай тунджай туран фатих ферди юсеин юсуф юксел якуб якуп яшар шабан шакир шевкет шериф шюкрю айше айтен айнур айгюл айсел
+бахрие белгин бирсен гюлшен гюлджан гюлтен гюлсюм дилек джемиле есма есра емине елиф ебру емел фатме фатма фатиме фериде фидан филиз хатидже хатче хайрие хюлия хюрие зейнеп
+зекие зюлфие зюлейха лейля мелек мерием мюмюне назмие назифе невин нермин неслихан несрин нурай нурджан нургюл нурие нуртен рейхан рукие сабрие сабахат севим севджан севинч
+севгин севил сибел сузан сюзан шенай шермин шефика юлвие ясемин анжела анжелика вивиан ванеса джесика джулия кевин кристофър леон лукас макс мишел оливия рафаел ребека
+саманта себастиан симон`).split(/\s+/)]);
+// ... those that are also everyday words: alone and in small letters they are not a name.
+const WORD_NAMES = new Set(('роза вяра надежда любов искра злата мира рада мила бистра весела камен явор ясен бисер бисера калина малина ива дара руска руси господин найден деница зорница иглика благо '
+  + 'красен невен света ангел спас добри лина тома продан севда теменуга дима гълъб').split(' '));
+// Streets and offices named after people: "Еконт София Христо Ботев" is a place, not the recipient.
+const FAMOUS = new Set(['христо ботев', 'васил левски', 'иван вазов', 'гео милев', 'александър стамболийски', 'петко каравелов', 'любен каравелов', 'стефан стамболов', 'никола вапцаров',
+  'димитър благоев', 'георги раковски', 'захари стоянов', 'пейо яворов', 'елин пелин', 'йордан йовков', 'борис стефанов', 'стефан караджа', 'хаджи димитър', 'филип кутев', 'александър пушкин',
+  'васил априлов', 'отец паисий', 'иван асен', 'панайот волов', 'тодор каблешков', 'симеон радев', 'атанас дуков', 'алеко константинов', 'димитър талев', 'димчо дебелянов', 'никола петков',
+  'георги бенковски', 'любомир пипков', 'братя миладинови', 'тодор александров', 'гоце делчев', 'яне сандански', 'петър берон', 'марин дринов', 'константин величков', 'константин иречек',
+  'иван рилски', 'климент охридски', 'драган цанков', 'иван шишман', 'владимир вазов', 'андрей ляпчев', 'андрей сахаров', 'цветан лазаров', 'георги софийски', 'пенчо славейков', 'петко славейков',
+  'никола габровски', 'васил друмев', 'иван страцимир', 'тодор икономов', 'симеон велики', 'борис първи', 'самуил', 'хан крум', 'хан аспарух', 'патриарх евтимий', 'димитър петков', 'никола мушанов']);
 
 // Well-known quarter names — places, never a person's name. Deliberately excludes
 // words that double as Bulgarian first names (Надежда, Бояна; Изгрев is kept out too).
@@ -305,6 +358,8 @@ function detectDeliveryType(text) {
   return 'office';
 }
 
+// A first name, a double one too ("Анна-Мария").
+const isGiven = (w) => GIVEN.has(bare(w)) || GIVEN.has(String(w).toLowerCase().split('-')[0]);
 const isPunct = (s) => /^[^\p{L}\p{N}]+$/u.test(s);
 function bare(tok) { return tok.toLowerCase().replace(/[.'’:-]/g, ''); }
 const isPlace = (b) => CITIES.has(b) || TOWNS.has(b) || QUARTERS.has(b);
@@ -369,20 +424,38 @@ function markerRun(tokens, brk, i) {
     // a person, unless they are a known place ("Гоце Делчев", "Овча Купел").
     const run = tokens.slice(j, i + 1).filter((x) => !isShortNum(x)).map(bare);
     const unknown = run.filter((w) => !isPlace(w) && !AMBIG_PLACE.has(w));
-    if (unknown.length && !PLACE_PHRASES.has(unknown.join(' ')) && (FIRST_NAMES.has(unknown[0]) || (unknown.length === 2 && SURNAME_RE.test(unknown[1])))) continue;
+    if (unknown.length && !PLACE_PHRASES.has(unknown.join(' ')) && !FAMOUS.has(unknown.join(' ')) && (GIVEN.has(unknown[0]) || (unknown.length === 2 && SURNAME_RE.test(unknown[1])))) continue;
+    if (run.some((w, k) => k > 0 && k >= run.length - 3 && GIVEN.has(w) && k + 1 < run.length && SURNAME_RE.test(run[run.length - 1]) && !isPlace(run[run.length - 1]) && !FAMOUS.has(run.slice(k).join(' ')) && !PLACE_PHRASES.has(run.slice(k).join(' ')))) continue;
     best = j - 1;
   }
   return best;
 }
 function phraseEndingAt(tokens, i) { return i >= 1 && PLACE_PHRASES.has(bare(tokens[i - 1]) + ' ' + bare(tokens[i])) ? 2 : 0; }
 function phraseStartingAt(tokens, i) { return i + 1 < tokens.length && PLACE_PHRASES.has(bare(tokens[i]) + ' ' + bare(tokens[i + 1])); }
+// "Радомир Петров": is token i a first name although it is also a town? Not in "Еконт
+// Радомир Петров", "гара Искър", "Велики Преслав".
+function nameTown(tokens, brk, i) {
+  const next = tokens[i + 1], prev = i > 0 && !(brk && brk[i]) ? bare(tokens[i - 1]) : '';
+  return NAME_TOWN.has(bare(tokens[i])) && /^[А-ЯЁ][а-яё]+$/.test(tokens[i])
+    && !!next && !(brk && brk[i + 1]) && isNameWord(next) && SURNAME_RE.test(bare(next))
+    && !(prev && (LOC_MARKER.has(prev) || prev === 'гара' || prev === 'велики'));
+}
+// "Мария Шипка 0888…, Еконт Варна": the town right before the phone is a surname (or, alone,
+// a first name: "Радомир 0888…") when the message names another town for the office.
+function townAsName(tokens, brk, i, dest) {
+  const b = bare(tokens[i]);
+  if (!dest || i !== tokens.length - 1 || !/^[А-ЯЁ][а-яё]+$/.test(tokens[i])) return 0;
+  const at = (k) => k === 0 || brk[k] > 0, first = (k) => k >= 0 && FIRST_NAMES.has(bare(tokens[k])) && isNameWord(tokens[k]);
+  const n = at(i) ? (NAME_TOWN.has(b) ? 1 : 0) : first(i - 1) && at(i - 1) ? 2 : first(i - 2) && isNameWord(tokens[i - 1]) && !brk[i - 1] && at(i - 2) ? 3 : 0;
+  return n && dest(b) ? n : 0;
+}
 // Up to 3 consecutive name words from the front of a token list —
 // Bulgarian recipients are usually given with all three names (трите имена).
 function leadingName(tokens, brk) {
   const o = [];
   for (let i = 0; i < tokens.length && o.length < 3; i++) {
     const tk = tokens[i];
-    if (!isNameWord(tk) || phraseStartingAt(tokens, i)) break;
+    if ((!isNameWord(tk) && !nameTown(tokens, brk, i)) || phraseStartingAt(tokens, i)) break;
     if (o.length && brk && brk[i] === 2) break; // a name never spans two lines
     if (o.length >= 2 && AMBIG_PLACE.has(bare(tk))) break;
     o.push(tk);
@@ -393,14 +466,19 @@ function leadingName(tokens, brk) {
 // towns, "Еконт Приморско", "с. Кочово, общ. Велики Преслав", "Иван Петров Троян" —
 // since it belongs to the delivery location, not the name. Returns the name
 // segment's indices so the caller can cut exactly it out of the location text.
-function trailingName(tokens, brk) {
+// dest(town): does the message name another town than this one for the office?
+function trailingName(tokens, brk, dest) {
   brk = brk || [];
   let i = tokens.length - 1, placed = false;
+  const n = i >= 0 && isPlace(bare(tokens[i])) ? townAsName(tokens, brk, i, dest) : 0;
+  if (n) return { words: tokens.slice(i - n + 1), start: i - n + 1, end: i };
   for (let guard = 0; guard < 24 && i >= 0; guard++) {
     const tk = tokens[i], b = bare(tk);
     // "от Варна", "в Пловдив": a connector right before a skipped place goes with it.
     if (isPunct(tk) || LOC_MARKER.has(b) || TRAIL_LABEL.has(b) || (CONNECTOR.has(b) && (placed || afterMarker(tokens, i + 1)))) { i--; continue; }
     const ph = phraseEndingAt(tokens, i); if (ph) { i -= ph; placed = true; continue; }
+    // "Еконт София Христо Ботев 0888…": the office, not the recipient.
+    if (i >= 2 && !brk[i] && !brk[i - 1] && FAMOUS.has(bare(tokens[i - 1]) + ' ' + b) && (isPlace(bare(tokens[i - 2])) || LOC_MARKER.has(bare(tokens[i - 2])))) { i -= 2; placed = true; continue; }
     if (isPlace(b)) { i--; placed = true; continue; }
     if (AMBIG_PLACE.has(b) && (afterMarker(tokens, i) || (i >= 2 && isNameWord(tokens[i - 1]) && isNameWord(tokens[i - 2])))) { i--; placed = true; continue; }
     const r = markerRun(tokens, brk, i);
@@ -412,7 +490,7 @@ function trailingName(tokens, brk) {
   // "Мария И. 0888…": a one-letter surname after a first name.
   if (i >= 1 && /^[А-ЯЁA-Z]\.?$/.test(tokens[i]) && isNameWord(tokens[i - 1]) && brk[i] !== 2) { words.unshift(tokens[i]); i--; }
   for (; i >= 0 && words.length < 3; i--) {
-    if (!isNameWord(tokens[i])) break;
+    if (!isNameWord(tokens[i]) && !(words.length && nameTown(tokens, brk, i))) break;
     // A name never spans two lines ("Еконт Шумен Еверест\nМария Иванова 0899…"), nor a
     // comma once it has two words ("Здравейте, Мария Иванова").
     if (words.length && (brk[i + 1] === 2 || (brk[i + 1] === 1 && words.length >= 2))) break;
@@ -420,6 +498,8 @@ function trailingName(tokens, brk) {
     if (words.length && afterMarker(tokens, i) && !FIRST_NAMES.has(bare(tokens[i])) && !SURNAME_RE.test(bare(words[0]))) break;
     words.unshift(tokens[i]);
   }
+  // "Еконт Смолян Устово Иван Петров 0888…": the first word is still the office's.
+  if (words.length === 3 && i >= 0 && !brk[i + 1] && !isGiven(words[0]) && isGiven(words[1]) && SURNAME_RE.test(bare(words[2])) && (isPlace(bare(tokens[i])) || LOC_MARKER.has(bare(tokens[i])))) { words.shift(); i++; }
   return { words, start: i + 1, end };
 }
 function curOf(s) { s = (s || '').toLowerCase(); return (s.includes('€') || s.startsWith('евро') || s.startsWith('eur') || s.startsWith('evro')) ? 'EUR' : 'BGN'; }
@@ -746,7 +826,7 @@ function isNameLine(line) {
   if (labeled) t = t.replace(/^(?:име(?:на)?|получател|клиент|name)\s*[:\-–]\s*/i, '');
   else if (/[!?]\s*$/.test(t)) return false; // "Весела Коледа!", "Как сте?" — chatter, not a name
   const toks = t.split(/[\s,]+/).filter((w) => w && !isPunct(w)).map((w) => w.replace(/[.,!]+$/, ''));
-  if (!toks.length || toks.length > 3 || !toks.every(isNameWord)) return false;
+  if (!toks.length || toks.length > 3 || !toks.every((w, i) => isNameWord(w) || (i === 0 && nameTown(toks, null, 0)))) return false;
   if (toks.some((w) => AMBIG_PLACE.has(bare(w))) && toks.length < 2) return false;
   return toks.length >= 2 || labeled;
 }
@@ -773,7 +853,7 @@ function lineKind(line) {
 function personLike(words) {
   const b = words.map(bare);
   if (!b.length) return false;
-  return FIRST_NAMES.has(b[0]) || b.slice(1).some((w) => SURNAME_RE.test(w) || /(?:ov|ev|ova|eva|ski|ska)$/.test(w));
+  return isGiven(words[0]) || b.slice(1).some((w) => (SURNAME_RE.test(w) && !NOT_SURNAME_RE.test(w)) || LATIN_SURNAME_RE.test(w));
 }
 const nameLineWords = (line) => line.replace(/^(?:име(?:на)?|получател|клиент|name)\s*[:\-–]\s*/i, '').split(/[\s,]+/).filter((w) => w && !isPunct(w)).map((w) => w.replace(/[.,!]+$/, ''));
 // "Изпращам от Пловдив", "пращаме от гр. Русе": the seller's own town, never the
@@ -810,10 +890,84 @@ function stripOrigin(s) {
 // иванова"). A bracket that holds an office, a street or a number keeps its words.
 const titleWord = (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
 function prepNames(text) {
-  return text
-    .replace(/\(([^()\n]{1,40})\)/g, (m, c) => (/\d/.test(c) ? m : /еконт|econt|офис|апс|aps|автомат|ул\.|кв\.|ж\.?\s?к|бул/i.test(c) ? ' ' + c + ' ' : ' '))
+  return fixCase(text.replace(/\(([^()\n]{1,40})\)/g, (m, c) => (/\d/.test(c) ? m : /еконт|econt|офис|апс|aps|автомат|ул\.|кв\.|ж\.?\s?к|бул/i.test(c) ? ' ' + c + ' ' : ' ')));
+}
+// (the text keeps its length and its lines, only letters change size)
+function fixCase(text) {
+  return capitalNames(text
     .replace(/^([ \t]*(?:име(?:на)?|получател|клиент|name)[ \t]*[:\-–][ \t]*)([^\n]+)$/gim, (m, lbl, v) => lbl + v.replace(/\p{L}+/gu, (w) => (w === w.toLowerCase() ? titleWord(w) : w)))
-    .replace(/(^|[^\p{L}])([А-ЯЁ]{2,}(?:[ \t]+[А-ЯЁ]{2,}){1,3})(?![\p{L}])/gu, (m, pre, run) => pre + run.replace(/\p{L}+/gu, titleWord));
+    .replace(/(^|[^\p{L}])([А-ЯЁ]{2,}(?:-[А-ЯЁ]{2,})?(?:[ \t]+[А-ЯЁ]{2,}(?:-[А-ЯЁ]{2,})?){1,3})(?![\p{L}])/gu, (m, pre, run) => (NOT_SURNAME_RE.test(run.split(/\s/).pop().toLowerCase()) ? m : pre + run.replace(/\p{L}+/gu, titleWord)))
+    .replace(/(^|[^\p{L}])([А-ЯЁ]{2,})(?![\p{L}])/gu, (m, pre, w) => (GIVEN.has(w.toLowerCase()) ? pre + titleWord(w) : m)));
+}
+// A name typed in small letters ("иван петров 0888…, еконт варна чайка") gets its capitals,
+// where a name can stand: next to the phone, at the start of a line, after "за" or "казвам
+// се", as a part of its own between commas. The rest of the parser goes by capitals.
+const NOT_SURNAME_RE = /^(?:готова?|нова?|здрава?|розова?|бежова?|сурова?|дъбова?|букова?|каква|такава|никаква|всякаква|пластмасова?|дънкова?|(?:детс|дамс|мъжс|женс|зимс|градс|селс|морс|пощенс|куриерс|българс|турс|немс|английс|италианс|спортс|класическ|електрическ|механическ|автоматическ|козметическ)к?[аи])$/;
+const LATIN_SURNAME_RE = /^[a-z]{2,}(?:ov|ev|ova|eva|ski|ska)$/;
+const SPOT_START_RE = /(?:^|\n)[^\p{L}\p{N}\n]*(?:\d{1,2}[.)]\s*)?$|[,;:|(•*!?.]\s*$|\s[-–—]\s*$|(?:^|[^\p{L}])(?:за|казвам\s+се|се\s+казвам|името?(?:\s+ми)?(?:\s+е|\s+на)?|получател(?:ят)?(?:\s+е)?|аз\s+съм)\s+$/iu;
+const SPOT_END_RE = /^[ \t]*(?:[.!]*[ \t]*(?:\n|$)|[,;|)(]|[-–—]\s)/;
+const SPOT_OFFICE_RE = /^[ \t,]*(?:до[ \t]+)?(?:еконт|econt|ekont|офис)/i;
+const SPOT_STREET_RE = /(?:^|[^\p{L}])(?:ул|улица|бул|булевард|ж\.?\s?к|кв|квартал|пл|площад|училище|паметник)\.?\s*$/iu;
+const SPOT_PHONE_AFTER_RE = new RegExp('^[^\\p{L}\\p{N}\\n]*(?:(?:тел(?:ефон)?|гсм|gsm|viber|вайбър|номер)[^\\p{L}\\p{N}\\n]*)?' + PHONE_RE.source, 'iu');
+const SPOT_PHONE_BEFORE_RE = new RegExp(PHONE_RE.source + '[^\\p{L}\\p{N}\\n]*$', 'u');
+function capitalNames(text) {
+  const ws = [], re = /\p{L}[\p{L}'’-]*/gu; let m;
+  while ((m = re.exec(text))) ws.push({ w: m[0], a: m.index, b: m.index + m[0].length });
+  const low = (x) => x && x.w.length >= 2 && x.w === x.w.toLowerCase();
+  const given = (x) => isGiven(x.w);
+  const surname = (x) => x.w.length >= 4 && (SURNAME_RE.test(x.w) || LATIN_SURNAME_RE.test(x.w)) && !NOT_SURNAME_RE.test(x.w) && !STOP_NAME.has(x.w) && !isPlace(x.w);
+  const joined = (i) => low(ws[i + 1]) && /^[ \t]+$/.test(text.slice(ws[i].b, ws[i + 1].a));
+  const spots = [];
+  for (let i = 0; i < ws.length; i++) {
+    if (!low(ws[i])) continue;
+    const latin = /^[a-z]/.test(ws[i].w), two = joined(i);
+    let n = 0, sure = true;
+    if (two && (given(ws[i]) || (latin && LATIN_SURNAME_RE.test(ws[i + 1].w))) && (surname(ws[i + 1]) || given(ws[i + 1]))) { sure = surname(ws[i + 1]); n = joined(i + 1) && surname(ws[i + 2]) ? 3 : 2; }
+    else if (given(ws[i]) && !WORD_NAMES.has(ws[i].w)) n = 1;
+    if (!n) continue;
+    const last = ws[i + n - 1], pre = text.slice(Math.max(0, ws[i].a - 60), ws[i].a), post = text.slice(last.b, last.b + 60);
+    if (SPOT_STREET_RE.test(pre)) continue;
+    const next = SPOT_PHONE_AFTER_RE.test(post), prev = SPOT_PHONE_BEFORE_RE.test(pre), start = SPOT_START_RE.test(pre) || (ws[i].a <= 60 && !/[\p{L}\p{N}]/u.test(pre)), end = SPOT_END_RE.test(post);
+    const famous = n > 1 && FAMOUS.has(ws[i].w + ' ' + ws[i + 1].w);
+    const ok = n === 1 ? (start && (next || SPOT_OFFICE_RE.test(post))) || (prev && (end || SPOT_OFFICE_RE.test(post)))
+      : famous ? (next || prev) && (start || end)
+      : sure ? next || prev || start || end : next || prev || (start && end);
+    if (ok) { for (let k = 0; k < n; k++) spots.push(ws[i + k]); i += n - 1; }
+  }
+  for (const x of spots.reverse()) text = text.slice(0, x.a) + x.w.replace(/\p{L}+/gu, titleWord) + text.slice(x.b);
+  return text;
+}
+// The recipient named last, after the office ("0888…, Еконт Варна Чайка, Иван Петров"), or
+// with a first name only: on a line or between commas of its own, or right before the
+// office word ("0888… Ива Еконт Варна").
+function nameOnItsOwn(text) {
+  const fits = (w, i) => isNameWord(w[i]) || nameTown(w, null, i);
+  const famous = (w) => FAMOUS.has(w.slice(0, 2).map(bare).join(' '));
+  for (const line of text.split('\n')) {
+    // ("" stands for a word without letters, a house number for one: a name never spans it)
+    const parts = line.split(/[,;|]|\s[-–—]\s/).map((p) => p.trim().split(/\s+/).map((w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')));
+    for (const part of parts) {
+      let w = part.filter(Boolean);
+      if (w.length > 1 && /^(?:еконт|econt|ekont|офис[а-яё]*|до)$/i.test(w[1])) w = w.slice(0, 1);
+      if (!w.length || w.length > 3 || !isGiven(w[0]) || famous(w) || (w.length === 1 && AMBIG_PLACE.has(bare(w[0])))) continue;
+      if (w.every((x, i) => fits(w, i))) return w;
+    }
+    // ... or the last two or three words of a longer part.
+    for (const w of parts) for (const n of [3, 2]) {
+      const at = w.length - n, tail = w.slice(at);
+      if (at < 1 || !tail.every(Boolean) || !isGiven(tail[0]) || famous(tail) || SPOT_STREET_RE.test(w[at - 1])) continue;
+      const last = bare(tail[n - 1]), like = (x) => SURNAME_RE.test(bare(x));
+      if (tail.every((x, i) => (i ? isNameWord(x) : fits(w, at))) && (like(last) || isGiven(last)) && (n === 2 || like(tail[1]))) return tail;
+    }
+  }
+  return [];
+}
+
+// Does the message name a town other than this one next to its office word ("Еконт
+// Варна Чайка", "Плевен, офис Дружба")?
+function namesOtherTown(text, town) {
+  return String(text).split('\n').map(stripOrigin).join('\n').split(/[\n;|]+/).some((c) => /еконт|econt|офис|автомат/i.test(c)
+    && c.toLowerCase().split(/[^\p{L}]+/u).some((w) => w !== town && (CITIES.has(w) || TOWNS.has(w)) && !GENERIC_PLACE.has(w)));
 }
 
 function parseMessage(text) {
@@ -846,7 +1000,7 @@ function parseMessage(text) {
   //  3. a name alone on a line above the phone ("Иван Петров\nНаложен 45 лв\n0888…");
   //  4. 2+ name words starting the next line ("0888…\nИван Петров\nЕконт…");
   //  5. a name alone on a line below the phone.
-  const beforeSeg = trailingName(beforeTok, beforeBrk);
+  const beforeSeg = trailingName(beforeTok, beforeBrk, (town) => namesOtherTown(text, town));
   const lineRest = m ? after.split('\n')[0] : '';
   const leadSame = leadingName(tokB(lineRest).toks.filter((w) => !isPunct(w)));
   const lead = leadingName(afterTok, afterBrk);
@@ -885,12 +1039,17 @@ function parseMessage(text) {
     const ls = before.lastIndexOf('\n') + 1;
     const T = tokB(before.slice(ls)), lead0 = leadingName(T.toks, T.brk);
     if (lead0.length >= 2 && personLike(lead0)) { nameTok = lead0; nameFrom = 'line-start'; }
+    else if (m) {
+      nameTok = nameOnItsOwn(after); nameFrom = nameTok.length ? 'after' : null;
+      if (!nameTok.length) { nameTok = nameOnItsOwn(before); nameFrom = nameTok.length ? 'part-before' : null; }
+    }
   }
   out.recipientName = nameTok.join(' ').replace(/[.,'’-]+$/u, '').trim();
 
   let officeTokens = beforeTok.slice();
   // Cut exactly the name segment out; trailing place words stay in the location.
   if (nameFrom === 'before' && nameTok.length) officeTokens = beforeTok.slice(0, beforeSeg.start).concat(beforeTok.slice(beforeSeg.end + 1));
+  if (nameFrom === 'part-before') officeTokens = beforeTok.filter((w) => !nameTok.includes(w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')));
   if (nameFrom === 'line-start') { const ls = before.lastIndexOf('\n') + 1; officeTokens = tokB(before.slice(0, ls)).toks.concat(tokB(before.slice(ls)).toks.slice(nameTok.length)); }
   if (nameFrom === 'line-before') {
     const bl = before.split('\n'); bl[nameLine] = '';
@@ -1159,7 +1318,7 @@ const isSmallTalk = (line) => !/\d/.test(line) && !/:\s*$/.test(line) && line.tr
 function splitBatch(text) {
   const lines = [], bnd = [];
   let pendB = true;
-  for (const l of String(text).split('\n')) {
+  for (const l of fixCase(String(text)).split('\n')) {
     if (!l.trim() || /^\s*[-=_*~•·]{3,}\s*$/.test(l)) { pendB = true; continue; }
     if (isNoiseLine(l)) continue;
     for (const part of splitTwoOnLine(l)) { lines.push(part); bnd.push(pendB); pendB = false; }
@@ -1306,7 +1465,7 @@ function phoneIndexOf(text) { const m = PHONE_RE.exec(String(text || '')); retur
 const isCommonFirstName = (w) => FIRST_NAMES.has(bare(String(w || '')));
 
 return {
-  parseMessage, officeSource, normalizePhone, detectCod, isCustomerOffice, stripNoise, splitBatch, countPhones, findWaybill, stripMoney, namedParcelCount, phoneIndexOf, isCommonFirstName,
+  parseMessage, officeSource, normalizePhone, detectCod, isCustomerOffice, stripNoise, splitBatch, countPhones, findWaybill, stripMoney, namedParcelCount, phoneIndexOf, isCommonFirstName, isGiven,
   // For tests/lookbehind-free.js only: every pattern that used to carry a lookbehind,
   // as the parser uses it (a factory where the parser builds a fresh one per call).
   _patterns: {
