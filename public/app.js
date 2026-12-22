@@ -152,6 +152,8 @@ const I18N = {
     a11y_theme_dark: 'Превключи към тъмна тема', a11y_theme_light: 'Превключи към светла тема',
     a11y_info: 'За приложението', a11y_settings: 'Настройки', a11y_lock: 'Заключи', a11y_home: 'Начало',
     // wake-up / retry / unsure create
+    limit_wait: 'Еконт поиска пауза. Продължавам сам след {s} сек.', limit_btn: 'Пауза от Еконт, още {s} сек', limited: 'Еконт не приема повече заявки в момента. Опитай пак след {m} минути.', limited_none: 'Товарителницата не е създадена.',
+    batch_stopped: 'Еконт не приема повече заявки в момента, затова спрях. Останалите {n} пратки не са създадени и са още отметнати. Натисни „Създай избраните“ след {m} минути.', batch_stopped1: 'Еконт не приема повече заявки в момента, затова спрях. Последната пратка не е създадена и е още отметната. Натисни „Създай избраните“ след {m} минути.', batch_halt: 'Спрях по средата. {parts}.',
     wake_wait: 'Сървърът се събужда, още няколко секунди…', price_waiting: 'Цената идва след малко, сървърът се събужда.',
     create_unsure: 'Не стана ясно дали товарителницата е създадена. Провери в e-Econt профила, преди да опиташ пак.', create_unsure_link: 'Отвори e-Econt',
     st_unsure: 'неясно, провери в e-Econt', badge_demo: 'Демо', demo_note: 'Работиш с демо профила. Въведи своето потребителско име и парола за Еконт и натисни „Запази“, за да минеш на истинския си профил.',
@@ -178,7 +180,7 @@ const I18N = {
     dup_warn: 'Вече има пратка до този номер: {num} от {date}.', dup_show: 'Покажи', dup_confirm_btn: 'Създай втора пратка',
     st_dup: 'вече изпратена ({num})',
     // parcels tab
-    upd_now: 'Обновено току-що.', upd_min: 'Обновено преди {m} мин.', upd_hours: 'Обновено преди {h} ч.',
+    upd_none: 'Няма какво да обновя, всички пратки са приключили.', upd_now: 'Обновено току-що.', upd_min: 'Обновено преди {m} мин.', upd_hours: 'Обновено преди {h} ч.',
     upd_failed: 'Не успях да обновя. Виждаш последния известен статус.',
     parcels_empty_t: 'Тук ще се появят пратките ти', parcels_empty_s: 'Създай първата от „Нова пратка“ или добави номер на товарителница отгоре.',
     parcels_empty_cta: 'Нова пратка',
@@ -317,6 +319,8 @@ const I18N = {
     a11y_theme_dark: 'Switch to dark theme', a11y_theme_light: 'Switch to light theme',
     a11y_info: 'About this app', a11y_settings: 'Settings', a11y_lock: 'Lock', a11y_home: 'Home',
     // wake-up / retry / unsure create
+    limit_wait: 'Econt asked for a pause. Going on by itself in {s} s.', limit_btn: 'Econt pause, {s} s left', limited: 'Econt takes no more requests right now. Try again in {m} minutes.', limited_none: 'The waybill was not created.',
+    batch_stopped: 'Econt takes no more requests right now, so I stopped. The other {n} parcels were not created and are still ticked. Press "Create selected" in {m} minutes.', batch_stopped1: 'Econt takes no more requests right now, so I stopped. The last parcel was not created and is still ticked. Press "Create selected" in {m} minutes.', batch_halt: 'Stopped halfway. {parts}.',
     wake_wait: 'The server is waking up, a few more seconds…', price_waiting: 'The price will show in a moment, the server is waking up.',
     create_unsure: 'Could not tell whether the waybill was created. Check your e-Econt account before trying again.', create_unsure_link: 'Open e-Econt',
     st_unsure: 'unclear, check e-Econt', badge_demo: 'Demo', demo_note: 'You are using the demo account. Enter your own Econt username and password and press Save to switch to your real account.',
@@ -343,7 +347,7 @@ const I18N = {
     dup_warn: 'There is already a parcel to this number: {num} from {date}.', dup_show: 'Show', dup_confirm_btn: 'Create a second parcel',
     st_dup: 'already sent ({num})',
     // parcels tab
-    upd_now: 'Updated just now.', upd_min: 'Updated {m} min ago.', upd_hours: 'Updated {h} h ago.',
+    upd_none: 'Nothing to refresh, every parcel is finished.', upd_now: 'Updated just now.', upd_min: 'Updated {m} min ago.', upd_hours: 'Updated {h} h ago.',
     upd_failed: "Couldn't refresh. You're seeing the last known status.",
     parcels_empty_t: 'Your parcels will show up here', parcels_empty_s: 'Create one from New parcel, or add a waybill number above.',
     parcels_empty_cta: 'New parcel',
@@ -629,15 +633,49 @@ async function sendReply(num, btn, info) {
 // back as { ok:false, error, transient:true } so every button shows a message
 // instead of hanging. opts.retry (only for calls that are safe to repeat) keeps
 // trying through a Render cold start: 2+4+8+16+30 s, about a minute in total.
-// /api/create is NEVER retried: a 502 can hide a waybill that was created.
+// /api/create is NEVER retried after a lost reply: a 502 can hide a waybill that was
+// created. A refusal is another matter:
+//
+// Econt answers "too many requests" when a login, or this app's server, asks too often.
+// It did nothing with the call, so the same call (a create too) goes out again after a
+// pause: as long as Econt asks for, else LIMIT_WAITS. The pause holds for every call to
+// Econt, so one refusal does not become ten. opts.onLimit(seconds left) lets the caller
+// count down on screen (0 = going on); opts.background steps behind what the seller is
+// waiting for; opts.limit = false does not wait (the caller can do without the answer).
 let LAST_OK = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const RETRY_WAITS = [2000, 4000, 8000, 16000, 30000];
+const LIMIT_WAITS = [10, 20, 40, 60], LIMIT_MAX = 90;   // seconds; a longer pause is not waited out
+let LIMIT_UNTIL = 0;
+async function limitPause(opts) {
+  const left = () => LIMIT_UNTIL + (opts.background ? 1500 : 0) - Date.now();
+  const say = opts.onLimit || ((s) => { if (s && said === null) toast(t('limit_wait', { s })); });
+  let said = null;
+  for (let ms = left(); ms > 0; ms = left()) {
+    const s = Math.ceil(ms / 1000);
+    if (s !== said) { say(s); said = s; }
+    await sleep(Math.min(250, ms));
+    if (opts.alive && !opts.alive()) return false;
+  }
+  if (said !== null) say(0);
+  return true;
+}
+// For a line that a screen reader reads out on every change: the wait, then each ten seconds.
+const calmly = (fn) => { let on = false; return (s) => { if (!s || !on || s % 10 === 0) fn(s); on = !!s; }; };
+// How long to pause after the nth refusal in a row; 0 = give up.
+function limitRefused(reply, n) {
+  const asked = Number(reply.retryAfter) || 0, wait = asked || LIMIT_WAITS[Math.min(n, LIMIT_WAITS.length - 1)];
+  if (wait > LIMIT_MAX) return 0;
+  LIMIT_UNTIL = Math.max(LIMIT_UNTIL, Date.now() + wait * 1000);
+  return n < LIMIT_WAITS.length ? wait : 0;
+}
 const noDash = (m) => String(m).replace(/\s+[\u2013\u2014]\s+/g, ', ').replace(/[\u2013\u2014]/g, '-');
 const api = async (path, body, opts) => {
   opts = opts || {};
-  for (let attempt = 0; ; attempt++) {
-    let kind;
+  const toEcont = path !== '/api/ping';
+  for (let attempt = 0, refused = 0; ; attempt++) {
+    if (toEcont && !(await limitPause(opts))) return { ok: false, error: '', transient: true, stale: true };
+    let kind, limited = null;
     try {
       // client: 2 tells the relay this page reads messages itself (a tab still open
       // from before the update does not send it: see relay.js /api/test).
@@ -652,15 +690,24 @@ const api = async (path, body, opts) => {
       try { txt = await res.text(); } catch (e) { if (cut()) return cutMsg(); throw e; }
       try {
         let j;
-        try { j = JSON.parse(txt); } catch (e) { if (cut()) return cutMsg(); throw e; }
+        // Refused by the app's own host, before its server saw the call: the same pause.
+        if (res.status === 429) j = { ok: false, code: 'rate_limited', retryAfter: Number(res.headers.get('retry-after')) || 0 };
+        else try { j = JSON.parse(txt); } catch (e) { if (cut()) return cutMsg(); throw e; }
         LAST_OK = Date.now();
         // Server and Econt messages are shown as written, minus their dashes (house style).
         if (j && typeof j.error === 'string') j.error = noDash(j.error);
         if (j && typeof j.officesError === 'string') j.officesError = noDash(j.officesError);
         if (LANG === 'en' && j && typeof j.errorEn === 'string') j.error = j.errorEn;
-        return j;
+        if (!(j && j.code === 'rate_limited')) return j;
+        limited = j;
       } catch { kind = 'waking'; }
     } catch { kind = navigator.onLine === false ? 'offline' : 'net'; }
+    if (limited) {
+      if (limitRefused(limited, refused++) && opts.limit !== false) { attempt--; continue; }
+      limited.minutes = Math.max(10, Math.ceil((limited.retryAfter || 0) / 60));
+      limited.error = t('limited', { m: limited.minutes });
+      return limited;
+    }
     const fail = { ok: false, error: t(kind === 'waking' ? 'server_waking' : 'net_down'), transient: true };
     if (!opts.retry || kind === 'offline' || attempt >= RETRY_WAITS.length) return fail;
     if (opts.alive && !opts.alive()) return Object.assign(fail, { stale: true });
@@ -764,7 +811,7 @@ function verifyByKey(c, k) {
   if (hit && Date.now() - hit.at < credTtl(hit.ok)) return Promise.resolve(hit.ok);
   const f = CRED_INFLIGHT.get(k);
   if (f) return f.p;
-  const p = api('/api/test', { creds: c })
+  const p = api('/api/test', { creds: c }, { limit: false, background: true })
     .then((r) => { const ok = r.ok ? true : r.code === 'bad_login' ? false : null; CRED_SEEN.set(k, { ok, at: Date.now() }); return ok; })
     .catch(() => null)
     .finally(() => CRED_INFLIGHT.delete(k));
@@ -1322,6 +1369,7 @@ function parseBusy(on) {
 const parseRetry = (seq) => ({
   retry: true, alive: () => seq === PARSE_SEQ,
   onWait: () => { if (seq === PARSE_SEQ) { $('parseErr').className = 'muted'; $('parseErr').textContent = t('wake_wait'); } },
+  onLimit: calmly((s) => { if (seq === PARSE_SEQ) { $('parseErr').className = 'muted'; $('parseErr').textContent = s ? t('limit_wait', { s }) : ''; } }),
 });
 // Reading a message (core/match.js, what /api/parse and /api/parse-batch did on the
 // server): only the office list may need the network, with the same retry and
@@ -1597,7 +1645,9 @@ async function doPreview(ev) {
   const r = await api('/api/preview', shipBody(o), {
     retry: true, alive: () => seq === PREVIEW_SEQ,
     onWait: () => { if (seq === PREVIEW_SEQ) { pb.removeAttribute('aria-busy'); pb.textContent = t('price_waiting'); } },
+    onLimit: (s) => { if (seq === PREVIEW_SEQ && s) { pb.dataset.wait = '1'; pb.textContent = t('limit_wait', { s }); } },
   });
+  delete pb.dataset.wait;
   btnBusy(btn, false);
   if (seq !== PREVIEW_SEQ) return;
   pb.removeAttribute('aria-busy');
@@ -1768,8 +1818,10 @@ async function doCreate() {
     if (!awake.ok) { $('previewErr').textContent = awake.error; return; }
     btnBusy(btn, true, t('creating'));
     schedulePreview.cancel(); PREVIEW_SEQ++;   // a late quote must not overwrite the create's messages
-    const r = await api('/api/create', shipBody(o));   // never retried
+    // Never sent twice after a lost reply; a refusal by Econt is waited out (see api()).
+    const r = await api('/api/create', shipBody(o), { onLimit: (s) => { btnBusy(btn, false); btnBusy(btn, true, s ? t('limit_btn', { s }) : t('creating')); } });
     if (!r.ok) {
+      if (r.code === 'rate_limited') { $('previewErr').textContent = r.error + ' ' + t('limited_none'); return; }
       if (r.transient || r.unsure) {
         // The request may have reached Econt. Make a retry a deliberate act.
         markUnsure(o.phone);
@@ -1821,7 +1873,7 @@ async function doCreate() {
     if (!created) {
       syncCreateLabel();
       // A quote cancelled for the create must not leave a skeleton behind.
-      if ($('priceBox').querySelector('.sk') || $('priceBox').textContent === t('price_waiting')) { $('priceBox').removeAttribute('aria-busy'); $('priceBox').textContent = ''; }
+      if ($('priceBox').querySelector('.sk') || $('priceBox').dataset.wait || $('priceBox').textContent === t('price_waiting')) { delete $('priceBox').dataset.wait; $('priceBox').removeAttribute('aria-busy'); $('priceBox').textContent = ''; }
     }
   }
   if (created) { resetCreateGuards(); if (LAST_RESULT) $('replyBtn').focus({ preventScroll: true }); }
@@ -2046,18 +2098,20 @@ function batchTally(rows) {
   }
   return res;
 }
-function batchDoneText(res) {
+function batchDoneText(res, halted) {
   const parts = [], add = (n, one, many) => { if (n > 0) parts.push(n === 1 ? t(one) : t(many, { n })); };
   add(res.ok - (res.tracked || 0), 'bd_ok1', 'bd_ok'); add(res.tracked || 0, 'bd_tr1', 'bd_tr');
   add(res.fail, 'bd_fail1', 'bd_fail'); add(res.wait || 0, 'bd_wait1', 'bd_wait'); add(res.skip, 'bd_skip1', 'bd_skip');
   const txt = parts.join(', ');
-  return t('batch_done', { parts: txt.charAt(0).toUpperCase() + txt.slice(1) });
+  // Stopped before anything was made: the message below the list says it all.
+  if (halted && !txt) return '';
+  return t(halted ? 'batch_halt' : 'batch_done', { parts: txt.charAt(0).toUpperCase() + txt.slice(1) });
 }
 function renderBatchInfo() {
   const creates = BATCH.filter((r) => !r.trackNum).length, tracks = BATCH.length - creates;
   const run = BATCH_RUN && BATCH_RUN.rows === BATCH ? BATCH_RUN : null;
   const tally = run && run.res ? batchTally(BATCH) : null;
-  $('batchInfo').textContent = tally ? batchDoneText(tally)
+  $('batchInfo').textContent = tally ? batchDoneText(tally, run.halt && batchLive(BATCH) > 0)
     : run ? t('batch_run', { i: Math.min(run.k + 1, run.n), n: run.n })
     : tracks ? t('batch_found', { n: BATCH.length, c: creates, t: tracks }) : t('batch_found_c', { n: BATCH.length });
   $('batchToday').textContent = run && run.res ? todayText() : '';
@@ -2069,7 +2123,7 @@ function renderBatchInfo() {
   const bar = $('batchProg');
   bar.classList.toggle('hide', !run);
   if (!run) return;
-  $('batchBar').style.width = (run.res ? 100 : run.n ? Math.round(run.k / run.n * 100) : 0) + '%';
+  $('batchBar').style.width = (run.res && !run.halt ? 100 : run.n ? Math.round(run.k / run.n * 100) : 0) + '%';
   bar.classList.toggle('ok', !!tally && !tally.fail && !tally.wait && !batchLive(BATCH));
   bar.classList.toggle('bad', !!tally && tally.fail > 0);
 }
@@ -2302,7 +2356,14 @@ $('batchCreateBtn').onclick = async () => {
       if (isNaN(parseAmount(row.cod))) { fail++; row.res = 'fail'; set('st_badamt', null, 'var(--warn)'); step(); continue; }
       if (rowDeclBad(row)) { fail++; row.res = 'fail'; set('st_baddecl', null, 'var(--warn)'); step(); continue; }
       set('st_creating');
-      const r = await api('/api/create', shipBody(o));   // never retried
+      const r = await api('/api/create', shipBody(o), { onLimit: (s) => (s ? set('limit_wait', { s }) : set('st_creating')) });
+      if (r.code === 'rate_limited') {
+        // Econt still refuses after the pauses: this waybill was not made and the ones
+        // below were not tried. They stay ticked for the next run.
+        row.statusTpl = null; row.statusColor = ''; if (BATCH === rows) repaintRow(i);
+        run.halt = r.minutes;
+        break;
+      }
       const st = r.ok ? (r.response.label || r.response) : null;
       if (r.ok && st && st.shipmentNumber) {
         // Econt dropped the review (reviewIgnored): stored and replied as "no review".
@@ -2322,7 +2383,10 @@ $('batchCreateBtn').onclick = async () => {
       step();
     }
     run.res = { ok, fail, skip, tracked };
-    if (BATCH === rows) renderToday();
+    if (BATCH === rows) {
+      renderToday();
+      if (run.halt) { const n = batchLive(rows); $('batchErr').textContent = t(n === 1 ? 'batch_stopped1' : 'batch_stopped', { n, m: run.halt }); }
+    }
   } finally {
     btnBusy(btn, false); $('parseBtn').disabled = false; $('clearBtn').disabled = false; $('batchList').inert = false;
     BATCH_CONSENT = ''; // consent was for this run only
@@ -2818,7 +2882,11 @@ async function openParcels() {
   for (const k in TICK) delete TICK[k];
   if (!list.length) { renderParcelsEmpty(); stopTimers(); return; }
   box.innerHTML = list.map(parcelCardHTML).join('');
-  for (const p of list) if (p.snap && p.mode === CONFIG.mode) renderTimer(p.number, p.snap);
+  for (const p of list) if (p.mode === CONFIG.mode) {
+    const seen = TRACK_SEEN.get(p.number);
+    if (seen) updateParcelCard(EcontTrack.trackReply({ shipmentStatuses: [seen] }, LANG).parcels[0], p);
+    else if (p.snap) renderTimer(p.number, p.snap);
+  }
   renderUpdated(list);
   startTimers();
   await refreshParcels();
@@ -2840,52 +2908,57 @@ $('parcelList').addEventListener('click', (e) => {
     const open = !card.querySelector('[data-x]').classList.toggle('hide');
     card.classList.toggle('open', open);
     b.setAttribute('aria-expanded', String(open));
+    // Its history was not asked for with the others (the parcel is over): ask now.
+    if (open && card.querySelector('[data-loading]') && !TRACK_PENDING.has(num)) refreshParcels([num]);
   }
 });
-// Econt's statuses for many parcels, asked for 10 at a time (three calls at once).
-// The relay hands Econt's reply over unread (about 15 KB per parcel) and it is read
-// here (core/track.js), so the relay's CPU does not grow with Econt's reply; 10 per
-// call keep each reply and each wait small. All or nothing, like a single call:
-// any failed part fails it.
+// Econt's statuses for many parcels, asked for 10 at a time, one call after the other
+// (Econt refuses a login that asks too much at once). The relay hands Econt's reply over
+// unread (about 15 KB per parcel) and it is read here (core/track.js), so the relay's CPU
+// does not grow with Econt's reply. onPart gets each part as it comes; a failed part ends
+// the round, and `from` says where.
 const TRACK_CHUNK = 10;
-async function trackParcels(nums, opts) {
-  const parts = [];
-  for (let i = 0; i < nums.length; i += TRACK_CHUNK) parts.push(nums.slice(i, i + TRACK_CHUNK));
-  const out = new Array(parts.length);
-  let next = 0;
-  const lane = async () => {
-    while (next < parts.length) {
-      const k = next++;
-      const r = await api('/api/track', { creds: creds(), shipmentNumbers: parts[k] }, Object.assign({}, opts, { passThrough: 'reply_cut' }));
-      // Econt's own reply ({ shipmentStatuses }), or the relay's/api()'s { ok, ... }
-      out[k] = r && Array.isArray(r.shipmentStatuses) ? EcontTrack.trackReply(r, LANG) : (r && typeof r.ok === 'boolean' ? r : EcontTrack.trackReply(r, LANG));
-      if (!out[k].ok) { next = parts.length; return; }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(3, parts.length) }, lane));
-  const bad = out.find((r) => r && !r.ok);
-  if (bad) return bad;
-  return { ok: true, parcels: out.flatMap((r) => (r && r.parcels) || []) };
+async function trackParcels(nums, opts, onPart) {
+  for (let i = 0; i < nums.length; i += TRACK_CHUNK) {
+    if (opts.alive && !opts.alive()) return { ok: false, stale: true, from: i };
+    const part = nums.slice(i, i + TRACK_CHUNK);
+    const raw = await api('/api/track', { creds: creds(), shipmentNumbers: part }, Object.assign({}, opts, { passThrough: 'reply_cut' }));
+    // Econt's own reply ({ shipmentStatuses }), or the relay's/api()'s { ok, ... }
+    const r = raw && !Array.isArray(raw.shipmentStatuses) && typeof raw.ok === 'boolean' ? raw : EcontTrack.trackReply(raw, LANG);
+    if (!r.ok) return Object.assign(r, { from: i });
+    onPart(part, r.parcels || [], raw.shipmentStatuses || []);
+  }
+  return { ok: true };
 }
-// Live status for the current environment. Saves a small snapshot per parcel so
-// the next visit paints instantly. onlyNums = refresh just those (a new card).
-async function refreshParcels(onlyNums) {
-  const nums = onlyNums || loadParcels().filter((p) => p.mode === CONFIG.mode).map((p) => p.number);
-  if (!nums.length) return;
-  const btn = $('refreshParcelsBtn'); if (!onlyNums) btnBusy(btn, true);
+// A parcel whose story is over is not asked about again: cancelled, delivered with its
+// money collected, or finished two weeks before it was last looked at.
+const TRACK_LATE_MS = 14 * 86400000, TRACK_FRESH_MS = 2 * 60000;
+function parcelOver(p) {
+  if (!p.snap || !p.snapAt) return false;
+  const st = classify(p.snap), late = p.snapAt - (toMs(p.snap.deliveryTime) || p.createdAt || 0) > TRACK_LATE_MS;
+  return st === 'cancelled' || (st === 'delivered' && (late || !(Number(p.cod) > 0) || Number(p.snap.cdCollected) > 0)) || (st === 'returned' && late);
+}
+const TRACK_ASKED = new Map();   // number -> when Econt last answered about it (an unknown number has no snapshot)
+const TRACK_SEEN = new Map();    // number -> Econt's own answer, for the details of a card drawn again
+let TRACK_PENDING = new Set();   // numbers the running round will still answer
+// Live status for the current environment: on opening the tab, the parcels still under
+// way that were not asked about in the last two minutes; with `force` (the button), all
+// of those under way; onlyNums = just those (a new number, a card opened for its details).
+// Saves a small snapshot per parcel so the next visit paints instantly.
+let TRACK_SEQ = 0;
+async function refreshParcels(onlyNums, force) {
+  const open = onlyNums ? [] : loadParcels().filter((p) => p.mode === CONFIG.mode && !parcelOver(p));
+  const nums = onlyNums || open.filter((p) => force || Date.now() - Math.max(p.snapAt || 0, TRACK_ASKED.get(p.number) || 0) > TRACK_FRESH_MS).map((p) => p.number);
+  if (!nums.length) { if (force && loadParcels().length) toast(t('upd_none')); return; }
+  const seq = onlyNums ? 0 : ++TRACK_SEQ;
+  const btn = $('refreshParcelsBtn'); if (seq) { btnBusy(btn, true); TRACK_PENDING = new Set(nums); }
   const upd = $('parcelsUpdated');
-  try {
-    const r = await trackParcels(nums, { retry: true, alive: () => !$('tab-parcels').classList.contains('hide') });
-    if (!r.ok) {
-      if (r.stale) return;
-      upd.dataset.failed = '1';
-      upd.textContent = t('upd_failed') + (r.transient ? '' : ' (' + r.error + ')');
-      markUnknown(nums);
-      return;
-    }
+  const onPart = (part, parcels, raw) => {
     delete upd.dataset.failed;
+    for (const s of raw) if (s && s.status && s.status.shipmentNumber) TRACK_SEEN.set(String(s.status.shipmentNumber), s);
     const list = loadParcels(), map = new Map(list.map((x) => [x.number, x])), got = new Set();
-    for (const p of (r.parcels || [])) {
+    for (const n of part) { TRACK_ASKED.set(n, Date.now()); if (seq) TRACK_PENDING.delete(n); }
+    for (const p of parcels) {
       if (!p.number) continue;
       got.add(p.number);
       const lp = map.get(p.number);
@@ -2896,19 +2969,29 @@ async function refreshParcels(onlyNums) {
       updateParcelCard(p, lp);
     }
     saveParcels(list);
-    markUnknown(nums.filter((n) => !got.has(n)));
+    markUnknown(part.filter((n) => !got.has(n)));
     renderUpdated(list);
-  } finally { if (!onlyNums) btnBusy(btn, false); }
+  };
+  try {
+    const r = await trackParcels(nums, {
+      retry: true, background: !force && !onlyNums, alive: () => !$('tab-parcels').classList.contains('hide') && (!seq || seq === TRACK_SEQ),
+      onLimit: calmly((s) => { if (s) { upd.dataset.failed = '1'; upd.textContent = t('limit_wait', { s }); } else { delete upd.dataset.failed; renderUpdated(); } }),
+    }, onPart);
+    if (r.ok || r.stale) return;
+    upd.dataset.failed = '1';
+    upd.textContent = t('upd_failed') + (r.transient ? '' : ' (' + r.error + ')');
+    markUnknown(nums.slice(r.from));
+  } finally { if (seq && seq === TRACK_SEQ) { btnBusy(btn, false); TRACK_PENDING = new Set(); } }
 }
 // Cancel the waybill in Econt; only Econt's "deleted" takes it off the list.
 async function cancelWaybill(num, b) {
   if (b.hasAttribute('aria-busy')) return;
   btnBusy(b, true);
   try {
-    const r = await api('/api/delete', { creds: creds(), number: num });
+    const say = (m) => { const box = b.closest('[data-cconfirm]'); if (box) box.querySelector('[data-cmsg]').textContent = m; };
+    const r = await api('/api/delete', { creds: creds(), number: num }, { onLimit: (s) => say(s ? t('limit_wait', { s }) : t('cancel_confirm')) });
     if (r && r.ok) { removeParcel(num, t('cancelled')); return; }
-    const box = b.closest('[data-cconfirm]');
-    if (box) box.querySelector('[data-cmsg]').textContent = (r && r.error) || t('parse_failed');
+    say((r && r.error) || t('parse_failed'));
   } finally { btnBusy(b, false); }
 }
 // Remove in place: the card folds away, focus moves to the next card.
@@ -2931,7 +3014,7 @@ function removeParcel(num, msg) {
   const f = left && next && next.classList.contains('parcel') ? next.querySelector('[data-toggle]') : $('trackNumInput');
   if (f) f.focus({ preventScroll: true });
 }
-$('refreshParcelsBtn').onclick = () => refreshParcels();
+$('refreshParcelsBtn').onclick = () => refreshParcels(null, true);
 $('clearParcelsBtn').onclick = () => $('clearAllConfirm').classList.toggle('hide');
 $('clearAllNo').onclick = () => $('clearAllConfirm').classList.add('hide');
 $('clearAllYes').onclick = () => {

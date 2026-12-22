@@ -159,6 +159,20 @@ const CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
       const b = (await mock.state()).creates;
       ok(`create, Econt fault "${mode}": unsure flag (waybill made: ${made ? 'yes' : 'no'})`, r.json.ok === false && r.json.unsure === true && b === a + made, r.text.slice(0, 160));
     }
+    // Econt refuses (429): a clear "no", nothing made, with the wait Econt asks for.
+    { const a = (await mock.state()).creates;
+      await mock.control({ faults: { create: { mode: 'limit', after: 7 } } });
+      r = await post('/api/create', { creds: CREDS, sender: SENDER, defaults: DEFAULTS, overrides: OVR() });
+      ok('create refused (429): rate_limited with its wait, not unclear', r.json.ok === false && r.json.code === 'rate_limited' && r.json.retryAfter === 7 && !r.json.unsure && (await mock.state()).creates === a, r.text.slice(0, 200));
+      await mock.control({ faults: { create: { mode: 'limit', after: new Date(Date.now() + 20000).toUTCString() } } });
+      r = await post('/api/create', { creds: CREDS, sender: SENDER, defaults: DEFAULTS, overrides: OVR() });
+      ok('refused with a date to wait for: turned into seconds', r.json.retryAfter >= 15 && r.json.retryAfter <= 21, String(r.json.retryAfter));
+      for (const [op, path, body] of [['calculate', '/api/preview', { sender: SENDER, defaults: DEFAULTS, overrides: OVR() }], ['track', '/api/track', { shipmentNumbers: ['1051602800001'] }], ['offices', '/api/offices/list', {}], ['profile', '/api/test', {}],
+        ['awb', '/api/report/awb', { dateFrom: '2026-10-01', dateTo: '2026-10-31' }], ['pay', '/api/report/pay', { dateFrom: '2026-10-01', dateTo: '2026-10-31' }], ['delete', '/api/delete', { number: '1051602800001' }]]) {
+        await mock.control({ faults: { [op]: { mode: 'limit' } } });
+        r = await post(path, Object.assign({ creds: CREDS }, body));
+        ok('refused ' + path + ': rate_limited, no wait given', r.json.ok === false && r.json.code === 'rate_limited' && !('retryAfter' in r.json), r.text.slice(0, 160));
+      } }
     await mock.control({ faults: { create: { mode: 'slow', ms: 1500 } } });
     const t0 = Date.now();
     r = await post('/api/create', { creds: CREDS, sender: SENDER, defaults: DEFAULTS, overrides: OVR() });

@@ -265,6 +265,113 @@ const idle = (p, ms) => p.waitForFunction(() => !$('batchCreateBtn').hasAttribut
     await p.setViewportSize({ width: 390, height: 800 }); await p.waitForTimeout(200);
     ok('O no page scroll on a phone', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     ok('O no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
+  // P. "Too many requests": Econt refuses, the app waits and goes on by itself, and no
+  // waybill is ever made twice or called unclear.
+  { const p = await fresh(b, { cod: false });
+    const limit = (op, n, after) => mock.control({ faults: { [op]: { mode: 'limit', n, after } } });
+    const made = async (ph) => (await state()).createdLabels.filter((l) => l.phone === ph).length;
+    const refused = async (op) => (await state()).refused[op] || 0;
+    await limit('calculate', 1, 1);
+    await parse(p, 'Иван Петров, 0888100061, Еконт Варна Чайка, НП 20 €'); await p.waitForSelector('#preview:not(.hide)');
+    await p.waitForFunction(() => /пауза/.test($('priceBox').textContent), null, { timeout: 4000 }).catch(() => {});
+    ok('P price says it waits', /Еконт поиска пауза/.test(await p.textContent('#priceBox')), await p.textContent('#priceBox'));
+    await p.waitForFunction(() => /6,40/.test($('priceBox').textContent), null, { timeout: 8000 }).catch(() => {});
+    ok('P price arrives after the pause', /6,40/.test(await p.textContent('#priceBox')) && (await refused('calculate')) === 1, await p.textContent('#priceBox'));
+
+    await limit('create', 2, 1);
+    await p.click('#createBtn');
+    await p.waitForFunction(() => /Пауза от Еконт/.test($('createBtn').textContent), null, { timeout: 4000 }).catch(() => {});
+    ok('P create says it waits, editor frozen', /Пауза от Еконт, още \d сек/.test(await p.textContent('#createBtn')) && await p.evaluate(() => $('preview').inert && createBusy()), await p.textContent('#createBtn'));
+    await p.waitForSelector('#result:not(.hide)', { timeout: 15000 });
+    ok('P create refused twice, then one waybill', (await made('0888100061')) === 1 && (await refused('create')) === 2 && await p.evaluate(() => loadParcels().length === 1 && loadUnsure().length === 0), JSON.stringify((await state()).refused));
+
+    // Refused for good: said plainly, nothing made, nothing marked unclear, can be tried again.
+    await p.evaluate(() => { LIMIT_WAITS.splice(0, 4, 1, 1, 1, 1); });
+    await limit('create', 99);
+    await parse(p, 'Иван Петров, 0888100062, Еконт Варна Чайка, НП 20 €'); await p.waitForFunction(() => /6,40/.test($('priceBox').textContent), null, { timeout: 8000 });
+    const r0 = await refused('create');
+    await p.click('#createBtn');
+    await p.waitForFunction(() => /не е създадена/.test($('previewErr').textContent), null, { timeout: 15000 }).catch(() => {});
+    ok('P refused for good: says nothing was made', /Опитай пак след 10 минути\. Товарителницата не е създадена\./.test(await p.textContent('#previewErr')) && (await made('0888100062')) === 0 && (await refused('create')) - r0 === 5, await p.textContent('#previewErr'));
+    ok('P ... not marked unclear, button works again', await p.evaluate(() => loadUnsure().length === 0 && $('dupWarn').classList.contains('hide') && !createBusy()));
+    await mock.control({ clearFaults: true });
+    await p.click('#createBtn'); await p.waitForSelector('#result:not(.hide)', { timeout: 15000 });
+    ok('P ... then created once', (await made('0888100062')) === 1);
+
+    // Econt says how long, and it is too long to wait: no waiting at all.
+    await limit('create', 1, 1800);
+    await parse(p, 'Иван Петров, 0888100063, Еконт Варна Чайка, НП 20 €'); await p.waitForFunction(() => /6,40/.test($('priceBox').textContent), null, { timeout: 8000 });
+    await p.click('#createBtn'); await p.waitForFunction(() => $('previewErr').textContent, null, { timeout: 5000 }).catch(() => {});
+    ok('P a half-hour refusal is said at once', /след 30 минути/.test(await p.textContent('#previewErr')) && (await made('0888100063')) === 0, await p.textContent('#previewErr'));
+
+    // A list: one refusal in the middle is waited out.
+    const list = (from, n) => Array.from({ length: n }, (_, i) => 'Иван Петров, 08881000' + (from + i) + ', Еконт Варна Чайка, НП 20 €').join('\n\n');
+    await mock.control({ clearFaults: true });
+    await parse(p, list(64, 3)); await p.waitForSelector('#batch:not(.hide)');
+    await mock.control({ faults: { create: { mode: 'limit', n: 2, after: 1 } } });
+    await p.click('#batchCreateBtn'); await idle(p, 30000);
+    const n3 = [await made('0888100064'), await made('0888100065'), await made('0888100066')];
+    ok('P list waits and makes one each', n3.join() === '1,1,1' && /Създадени са 3 товарителници/.test(await p.textContent('#batchInfo')) && await p.evaluate(() => loadUnsure().length === 0), n3.join() + ' ' + await p.textContent('#batchInfo'));
+
+    // Econt keeps refusing after the first: the run stops, the rest stay ticked and go later.
+    await p.click('#batchNewBtn');
+    await parse(p, list(70, 4)); await p.waitForSelector('#batch:not(.hide)');
+    await p.evaluate(() => { const _f = window.fetch; let k = 0; window._f = _f; window.fetch = (u, o) => (String(u).includes('/api/create') && ++k > 1 ? Promise.resolve(new Response(JSON.stringify({ ok: false, code: 'rate_limited', error: 'x' }), { status: 200, headers: { 'Content-Type': 'application/json' } })) : _f(u, o)); });
+    await p.click('#batchCreateBtn'); await idle(p, 40000);
+    const st = await p.evaluate(() => ({ info: $('batchInfo').textContent, err: $('batchErr').textContent, on: BATCH.map((r) => [r.on, !!r.done, !!r.unsure].join('')).join('|'), rows: [...document.querySelectorAll('.brow')].map((x) => x.textContent).join('|'), bar: $('batchBar').style.width }));
+    ok('P list stops when Econt keeps refusing', /Спрях по средата\. Създадена е 1 товарителница\./.test(st.info) && /Останалите 3 пратки не са създадени/.test(st.err) && st.on === 'truetruefalse|truefalsefalse|truefalsefalse|truefalsefalse', JSON.stringify(st).slice(0, 420));
+    ok('P ... rows read as before the run, not failed', !/x|Пауза/.test(st.rows.replace(/[^а-яА-Яx|]/g, '')) && st.bar === '25%', st.bar + ' ' + st.rows.slice(0, 200));
+    await p.evaluate(() => { window.fetch = window._f; });
+    await p.click('#batchCreateBtn'); await idle(p, 30000);
+    const n4 = []; for (let i = 0; i < 4; i++) n4.push(await made('08881000' + (70 + i)));
+    ok('P ... the next run makes the rest, one each', n4.join() === '1,1,1,1' && await p.evaluate(() => $('batchErr').textContent === '' && loadUnsure().length === 0), n4.join() + ' ' + await p.textContent('#batchInfo'));
+
+    // The host of the app itself refuses with its own 429 page.
+    await p.evaluate(() => { const _f = window.fetch; let k = 0; window.fetch = (u, o) => (String(u).includes('/api/create') && ++k === 1 ? Promise.resolve(new Response('<h1>Too Many Requests</h1>', { status: 429, headers: { 'Retry-After': '1' } })) : _f(u, o)); });
+    await p.click('#batchNewBtn'); await parse(p, 'Иван Петров, 0888100080, Еконт Варна Чайка, НП 20 €'); await p.waitForSelector('#preview:not(.hide)');
+    await p.click('#createBtn'); await p.waitForSelector('#result:not(.hide)', { timeout: 15000 });
+    ok('P a 429 page from the host: waited out too', (await made('0888100080')) === 1 && await p.evaluate(() => loadUnsure().length === 0));
+    ok('P no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
+
+  // Q. The Parcels tab asks Econt only about parcels still under way.
+  { await mock.reset();
+    const p = await fresh(b, { cod: false });
+    const day = 86400000, done = { status: 'Доставена', sendTime: Date.now() - 5 * day, deliveryTime: Date.now() - 4 * day, cdCollected: 20, cdCurrency: 'EUR' };
+    await p.evaluate(([done, day]) => {
+      const mk = (i, x) => Object.assign({ number: String(1051602810000 + i), recipient: 'Клиент ' + i, cod: 20, currency: 'EUR', createdAt: Date.now() - 6 * day, mode: 'production', snapAt: Date.now() - day }, x);
+      saveParcels([mk(1, { snap: { status: 'В движение', sendTime: Date.now() - day } }), mk(2, { snap: done }), mk(3, { snap: Object.assign({}, done, { cdCollected: 0 }) }), mk(4, { snap: { status: 'Анулирана' } }),
+        mk(5, { snap: { status: 'Върната на подателя', deliveryTime: Date.now() - 20 * day }, createdAt: Date.now() - 30 * day }), mk(6, { snap: null, snapAt: 0 })]);
+    }, [done, day]);
+    const asked = async () => (await state()).tracks;
+    await p.click('#navParcels'); await p.waitForFunction(() => !$('refreshParcelsBtn').hasAttribute('aria-busy') && /току-що/.test($('parcelsUpdated').textContent), null, { timeout: 8000 }).catch(() => {});
+    ok('Q asked: under way, money not collected yet, never seen', (await asked()) === 1 && (await state()).lastTrack.join() === '1051602810001,1051602810003,1051602810006', JSON.stringify((await state()).lastTrack));
+    ok('Q the finished ones show their saved status', await p.evaluate(() => /Доставена/.test(document.querySelector('.parcel[data-num="1051602810002"]').textContent) && !document.querySelector('.pstat.sk')));
+    await p.click('#navNew'); await p.click('#navParcels'); await p.waitForTimeout(500);
+    ok('Q opened again within two minutes: nothing asked', (await asked()) === 1, String(await asked()));
+    ok('Q ... and the details are still there', await p.evaluate(() => /Проследяване/.test(document.querySelector('.parcel[data-num="1051602810001"] [data-details]').textContent)));
+    await p.click('.parcel[data-num="1051602810002"] [data-toggle]'); await p.waitForFunction(() => /Проследяване/.test(document.querySelector('.parcel[data-num="1051602810002"] [data-details]').textContent), null, { timeout: 5000 }).catch(() => {});
+    ok('Q a finished parcel opened: its history is fetched, once', (await asked()) === 2 && (await state()).lastTrack.join() === '1051602810002' && await p.evaluate(() => /Проследяване/.test(document.querySelector('.parcel[data-num="1051602810002"] [data-details]').textContent)), JSON.stringify((await state()).lastTrack));
+    await p.click('.parcel[data-num="1051602810002"] [data-toggle]'); await p.click('.parcel[data-num="1051602810002"] [data-toggle]'); await p.waitForTimeout(300);
+    ok('Q ... opened again: not asked again', (await asked()) === 2);
+    // Refused while refreshing: says so, goes on, keeps what came before.
+    await p.evaluate(() => saveParcels(Array.from({ length: 25 }, (_, i) => ({ number: String(1051602820000 + i), recipient: 'К ' + i, createdAt: Date.now(), mode: 'production' }))));
+    await mock.control({ faults: { track: { mode: 'limit', n: 1, after: 2 } } });
+    await p.click('#navNew'); await p.click('#navParcels');
+    await p.waitForFunction(() => /пауза/.test($('parcelsUpdated').textContent), null, { timeout: 4000 }).catch(() => {});
+    const line = await p.textContent('#parcelsUpdated');
+    await p.waitForFunction(() => loadParcels().every((x) => x.snapAt), null, { timeout: 15000 }).catch(() => {});
+    ok('Q refused: waits and gets all 25', /Еконт поиска пауза/.test(line) && await p.evaluate(() => loadParcels().every((x) => x.snapAt) && /току-що/.test($('parcelsUpdated').textContent)) && (await asked()) === 5, line + ' ' + (await asked()));
+    // Leaving the tab stops the round.
+    await p.evaluate(() => saveParcels(Array.from({ length: 60 }, (_, i) => ({ number: String(1051602830000 + i), recipient: 'К ' + i, createdAt: Date.now(), mode: 'production' }))));
+    await mock.control({ faults: { track: { mode: 'slow', ms: 400, n: 99 } } });
+    const a0 = await asked(); await p.click('#navNew'); await p.click('#navParcels'); await p.waitForTimeout(500); await p.click('#navNew'); await p.waitForTimeout(1600);
+    ok('Q leaving the tab stops asking', (await asked()) - a0 <= 2, String((await asked()) - a0));
+    await mock.control({ clearFaults: true });
+    // Every parcel finished: the button says there is nothing to refresh.
+    await p.evaluate(([done]) => saveParcels([{ number: '1051602810002', recipient: 'К', cod: 20, createdAt: Date.now() - 6 * 86400000, mode: 'production', snap: done, snapAt: Date.now() - 86400000 }]), [done]);
+    const a1 = await asked(); await p.click('#navParcels'); await p.waitForTimeout(300); await p.click('#refreshParcelsBtn'); await p.waitForTimeout(200);
+    ok('Q nothing left to refresh: said, not asked', /приключили/.test(await p.textContent('#toast')) && (await asked()) === a1, await p.textContent('#toast'));
+    ok('Q no errors', p.errs.length === 0, p.errs.join('|')); await p.context().close(); }
   await b.close();
   finish();
 })().catch((e) => finish(e));

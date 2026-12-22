@@ -18,7 +18,8 @@
 //                     modes: 502 (gateway page, nothing done), 502after (done, then a
 //                     502 page), lost (done, socket destroyed, no reply), cut (done,
 //                     half a body then the socket is cut), down (socket destroyed,
-//                     nothing done), slow (wait ms, then normal), auth (wrong login)
+//                     nothing done), slow (wait ms, then normal), auth (wrong login),
+//                     limit (429 "Too many requests", nothing done; after = Retry-After)
 //                     n = how many requests the fault applies to (default 1).
 //                     Shorthands: { lostReply: n }, { slowCreate: ms }.
 //                     heavyTracking: true = getShipmentStatuses answers at the size of a
@@ -42,6 +43,7 @@ function freshState() {
     creates: 0, previews: 0, validates: 0, tracks: 0, profiles: 0,
     offices: { production: 0, demo: 0 },
     createdLabels: [], lastLabel: null, lastTrack: null,
+    refused: {}, // requests answered with 429, per op
     history: [], payments: [], awbCalls: 0, payCalls: 0, // report data seeded with {history, payments}
     officesAcceptEncoding: null, // what the last getOffices request accepted (the relay asks for identity)
     trackAcceptEncoding: null,   // the same for getShipmentStatuses
@@ -282,6 +284,11 @@ async function withFault(req, res, op, work) {
   if (mode === 'down') { req.socket.destroy(); return; }
   if (mode === '502') return send(res, 502, GATEWAY_PAGE, 'text/html');
   if (mode === 'auth') return authFailure(res);
+  if (mode === 'limit') {
+    STATE.refused[op] = (STATE.refused[op] || 0) + 1;
+    if (f.after != null) res.setHeader('Retry-After', String(f.after));
+    return send(res, 429, { type: 'ExTooManyRequests', message: 'Too many requests', fields: [], innerErrors: [] });
+  }
   if (mode === 'slow') await sleep(f.ms || 600);
   const out = await work();
   if (!out) return;

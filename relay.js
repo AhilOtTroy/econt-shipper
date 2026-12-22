@@ -92,8 +92,12 @@ function errorPayload(e) {
     const msg = msgs.length ? [...new Set(msgs)].join('; ') : ('Econt HTTP ' + e.status);
     const out = { ok: false, error: msg, status: e.status, body: b };
     if (isAuthFail(e)) out.code = 'bad_login';
-    // Econt's rate limit: its own words, if any, plus what to do.
-    if (e.status === 429 || /too many requests/i.test(msg)) { out.code = 'rate_limited'; out.error = FRIENDLY.rate_limited.bg; out.errorEn = FRIENDLY.rate_limited.en; }
+    // Econt's rate limit: a refusal, nothing was done. The browser waits and asks again
+    // (app.js api()); the words are for a page from before it did.
+    if (e.status === 429 || /too many requests/i.test(msg)) {
+      out.code = 'rate_limited'; out.error = FRIENDLY.rate_limited.bg; out.errorEn = FRIENDLY.rate_limited.en;
+      if (e.retryAfter) out.retryAfter = Math.min(86400, e.retryAfter);
+    }
     return out;
   }
   return { ok: false, error: e.message };

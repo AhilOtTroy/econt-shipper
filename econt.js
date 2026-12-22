@@ -63,6 +63,11 @@ async function httpError(res, url) {
   err.kind = 'http';
   err.status = res.status;
   err.body = json;
+  // How long to wait before asking again, in seconds, when Econt says so (Retry-After
+  // is a number of seconds or a date).
+  const after = String(res.headers.get('retry-after') || '').trim();
+  const secs = /^\d+$/.test(after) ? Number(after) : after ? Math.ceil((Date.parse(after) - Date.now()) / 1000) : 0;
+  if (secs > 0) err.retryAfter = secs;
   return err;
 }
 
